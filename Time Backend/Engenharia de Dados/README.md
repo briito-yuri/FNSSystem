@@ -41,3 +41,18 @@ Os blocos históricos usam os nomes e códigos daquele período. Em janeiro de 2
 | Julho de 2025 | Outros Pagamentos | 114 | R$ 8.980.354,22 | R$ 0,00 | R$ 8.980.354,22 |
 
 Os totais desta tabela vieram da consulta JSON estadual. Dos 114 registros de Outros Pagamentos em julho de 2025, 105 eram privados e tinham o bloco em branco. Os outros nove eram municipais no bloco de Manutenção. [Consulta Detalhada do FNS](https://consultafns.saude.gov.br/#/detalhada)
+
+## Download anual e estratégia de carga
+
+A tela `consultafns.saude.gov.br/#/detalhada` aparece parada em “Aguarde” no print enviado em 5 de dezembro de 2026. O back-end não conseguiu repetir ali a consulta mensal nessa sessão. Os arquivos que já foram importados vieram de `portalfns.saude.gov.br/downloads/`, outro host oficial, e são agregados anuais.
+
+O CSV 2020 e o XLSX 2025 foram carregados no SQLite local por `ImportadorAnualFns`. A ingestão grava origem, ano de referência, arquivo, SHA-256 e horário de carga em `fonte_anual`, e as linhas em `repasse_anual`. As tabelas mensais `cobertura` e `repasse` seguem isoladas. Para alimentar uma série mensal e calcular totais anuais confiáveis, deve-se importar cada arquivo/consulta com competência identificada (mês + município + modalidade + bloco) e então agregar as linhas mensais; não inferir meses da data da última liberação nem misturar a soma anual publicada com lançamentos.
+
+Resultados SQLite conferidos por consulta direta após a importação:
+
+| Arquivo / ano de referência | Linhas AL | Municípios | Blocos | Bruto (centavos) | Líquido (centavos) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `repasse-faf-2020.csv` / 2020 | 2.206 | 102 | 2 | 226.147.156.817 | 219.494.439.833 |
+| `repasse-faf-2025.xlsx` / 2025 | 2.487 | 102 | 2 | 409.180.973.799 | 401.748.594.677 |
+
+O teste automatizado também garante que a reimportação de um arquivo idêntico não duplica a fonte e que a ingestão anual não cria pagamentos mensais. `PRAGMA integrity_check` respondeu `ok`. As fontes locais e o banco de validação permanecem excluídos do Git.

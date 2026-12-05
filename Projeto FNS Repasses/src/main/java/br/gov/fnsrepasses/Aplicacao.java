@@ -1,6 +1,7 @@
 package br.gov.fnsrepasses;
 
 import br.gov.fnsrepasses.banco.SqliteRepositorio;
+import br.gov.fnsrepasses.anual.ImportadorAnualFns;
 import br.gov.fnsrepasses.fonte.FonteConsultaDetalhada;
 import br.gov.fnsrepasses.modelo.TipoConsulta;
 
@@ -40,6 +41,19 @@ public final class Aplicacao {
                     """);
             return 0;
         }
+        if (comando.equals("importar-anual")) {
+            Map<String, String> parametros = opcoes(argumentos,
+                    Set.of("--banco", "--arquivo", "--ano"));
+            Path banco = Path.of(parametros.getOrDefault("--banco", "dados/fns-repasses.sqlite"))
+                    .toAbsolutePath().normalize();
+            var repositorio = new SqliteRepositorio(banco);
+            repositorio.inicializar();
+            long id = new ImportadorAnualFns(repositorio).importar(
+                    Path.of(obrigatorio(parametros, "--arquivo")),
+                    Integer.parseInt(obrigatorio(parametros, "--ano")));
+            System.out.println("Fonte anual importada com identificador " + id);
+            return 0;
+        }
         Map<String, String> opcoes = switch (comando) {
             case "servir" -> opcoes(argumentos, Set.of("--banco", "--porta", "--intervalo-minutos"));
             case "atualizar" -> opcoes(argumentos, Set.of("--banco", "--de", "--ate", "--tipo-consulta"));
@@ -53,6 +67,12 @@ public final class Aplicacao {
                     ? servir(opcoes, repositorio, atualizador)
                     : atualizar(opcoes, atualizador);
         }
+    }
+
+    private static String obrigatorio(Map<String, String> parametros, String chave) {
+        String valor = parametros.get(chave);
+        if (valor == null || valor.isBlank()) throw new IllegalArgumentException("Informe " + chave);
+        return valor;
     }
 
     private static int servir(Map<String, String> opcoes, SqliteRepositorio repositorio,

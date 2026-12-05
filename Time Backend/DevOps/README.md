@@ -18,7 +18,9 @@ O aplicativo cria o banco SQLite em `dados/fns-repasses.sqlite` e atende em `htt
 
 ## Verificações
 
-O build da versão 2 passou nos oito testes de integração. A versão anterior foi executada em macOS e importou 136.497 pagamentos Fundo a Fundo nos 84 meses de janeiro de 2020 a dezembro de 2026. A verificação com dados oficiais da versão ampliada está em andamento. [Relatório de QA](../QA/README.md)
+Em 5 de dezembro de 2026, `./mvnw -B -ntp clean verify` terminou em `BUILD SUCCESS`, com 10 testes e nenhuma falha, erro ou teste ignorado. O JAR também executou a importação local dos arquivos oficiais anuais de 2020 CSV e 2025 XLSX. O banco local `dados/anual-fns.sqlite` e os arquivos de entrada em `dados/fontes/` são ignorados pelo Git.
+
+O XLSX anual de 2025 exigiu `-Xmx4g` neste ambiente, e o importador reconhece `-` como valor ausente em campo monetário ou de data. As somas foram conferidas por SQL no SQLite; `PRAGMA integrity_check` retornou `ok`. A tela de Consulta Detalhada observada pelo usuário fica parada em “Aguarde”, portanto a importação e validação de pagamentos mensais reais continua pendente. [Relatório de QA](../QA/README.md)
 
 ## Versionamento e continuidade
 

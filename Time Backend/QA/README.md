@@ -35,6 +35,23 @@ O SQLite passou nas verificações `integrity_check` e `foreign_key_check`. A qu
 
 ## Validação da versão ampliada
 
-Os nove testes automatizados da versão ampliada passaram. A suíte confirma a migração do banco anterior, a atualização separada de Fundo a Fundo e Outros Pagamentos, os filtros combinados, os recortes em anos inteiros ou meses anteriores a 2020 e a preservação do nome de cada bloco no período correspondente.
+Em 5 de dezembro de 2026, `./mvnw -B -ntp clean verify` concluiu com `BUILD SUCCESS`: 10 testes, zero falhas, zero erros e zero ignorados. O novo teste de importação anual valida o filtro de Alagoas, valores monetários em centavos, metadados de arquivo e ano, idempotência e isolamento da tabela mensal.
 
-A conferência com o portal usará janeiro de 2004 para as duas modalidades e julho de 2025 para Outros Pagamentos. A conferência da base atualizada e sua cobertura depende da conclusão dessa importação. [Consulta Detalhada do FNS](https://consultafns.saude.gov.br/#/detalhada)
+## Importação anual oficial
+
+Os downloads são do Portal FNS (`https://portalfns.saude.gov.br/downloads/`), endereço separado da Consulta Detalhada. CSV de 2020 e XLSX de 2025 foram importados para SQLite local ignorado pelo Git. `PRAGMA integrity_check` respondeu `ok`.
+
+| Ano | Linhas AL | Municípios | Blocos | Bruto | Líquido |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2020 | 2.206 | 102 | 2 | R$ 2.261.471.568,17 | R$ 2.194.944.398,33 |
+| 2025 | 2.487 | 102 | 2 | R$ 4.091.809.737,99 | R$ 4.017.485.946,77 |
+
+Comandos executados na pasta `Projeto FNS Repasses`:
+
+```bash
+./mvnw -B -ntp clean verify
+java -jar target/fns-repasses.jar importar-anual --banco dados/anual-fns.sqlite --arquivo dados/fontes/repasse-faf-2020.csv --ano 2020
+java -Xmx4g -jar target/fns-repasses.jar importar-anual --banco dados/anual-fns.sqlite --arquivo dados/fontes/repasse-faf-2025.xlsx --ano 2025
+```
+
+O XLSX exige heap maior que o padrão da JVM neste ambiente. A tela da Consulta Detalhada no print do usuário fica no estado “Aguarde”. A conferência ao nível de pagamentos de Outros Pagamentos em jan/2004 e jul/2025, incluindo a repetição da carga real mensal, ainda está pendente porque a consulta não conclui no navegador; os totais de referência anteriores permanecem documentados como referências, não como validação feita neste ciclo. [Consulta Detalhada do FNS](https://consultafns.saude.gov.br/#/detalhada)

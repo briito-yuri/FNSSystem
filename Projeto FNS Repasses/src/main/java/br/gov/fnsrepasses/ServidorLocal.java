@@ -94,6 +94,12 @@ final class ServidorLocal implements AutoCloseable {
                     responder(troca, 200, repositorio.totalizar(filtro(parametros)));
                 }
                 case "/api/cobertura" -> responder(troca, 200, repositorio.cobertura());
+                case "/api/repasses-anuais" -> {
+                    parametros.validar(Set.of("ano", "municipio", "bloco"));
+                    int ano = Integer.parseInt(parametros.unico("ano", ""));
+                    responder(troca, 200, repositorio.consultarAnual(
+                            ano, parametros.unico("municipio", null), parametros.unico("bloco", null)));
+                }
                 case "/api/opcoes" -> {
                     parametros.validar(FILTROS);
                     var opcoesBanco = repositorio.opcoes(filtro(parametros));

@@ -34,7 +34,7 @@ public final class SqliteRepositorio {
     private static final Pattern MARCAS_DIACRITICAS = Pattern.compile("\\p{M}+");
     private static final Pattern ESPACOS = Pattern.compile("[\\p{Z}\\s]+");
     private static final Pattern CODIGO_IBGE = Pattern.compile("[0-9]{6,7}");
-    private static final int VERSAO_ESQUEMA = 2;
+    private static final int VERSAO_ESQUEMA = 3;
     private static final String CRIAR_COBERTURA = """
             CREATE TABLE IF NOT EXISTS cobertura (
                 tipo_consulta INTEGER NOT NULL CHECK (tipo_consulta IN (2, 3)),
@@ -65,6 +65,45 @@ public final class SqliteRepositorio {
                 detalhes TEXT NOT NULL,
                 FOREIGN KEY (tipo_consulta, ano, mes)
                     REFERENCES cobertura (tipo_consulta, ano, mes) ON DELETE CASCADE
+            ) STRICT
+            """;
+    private static final String CRIAR_FONTES_ANUAIS = """
+            CREATE TABLE IF NOT EXISTS fonte_anual (
+                fonte_id INTEGER PRIMARY KEY,
+                nome_fonte TEXT NOT NULL,
+                periodo_referencia INTEGER NOT NULL CHECK (periodo_referencia BETWEEN 1 AND 9999),
+                nome_arquivo TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                importada_em TEXT NOT NULL,
+                quantidade_alagoas INTEGER NOT NULL CHECK (quantidade_alagoas >= 0),
+                UNIQUE (nome_fonte, periodo_referencia, sha256)
+            ) STRICT
+            """;
+    private static final String CRIAR_REPASSES_ANUAIS = """
+            CREATE TABLE IF NOT EXISTS repasse_anual (
+                fonte_id INTEGER NOT NULL REFERENCES fonte_anual(fonte_id) ON DELETE CASCADE,
+                numero_linha INTEGER NOT NULL,
+                municipio_codigo TEXT NOT NULL,
+                municipio_nome TEXT NOT NULL,
+                uf TEXT NOT NULL,
+                bloco TEXT NOT NULL,
+                grupo TEXT NOT NULL,
+                estrategia TEXT NOT NULL,
+                entidade_documento TEXT,
+                entidade_nome TEXT NOT NULL,
+                banco TEXT,
+                agencia TEXT,
+                conta TEXT,
+                tipo_repasse TEXT NOT NULL,
+                tipo_repasse_estado TEXT,
+                indicador_faf TEXT,
+                indicador_hu TEXT,
+                data_ultima_liberacao TEXT,
+                bruto_centavos INTEGER NOT NULL,
+                liquido_centavos INTEGER NOT NULL,
+                saldo_centavos INTEGER,
+                data_saldo TEXT,
+                PRIMARY KEY (fonte_id, numero_linha)
             ) STRICT
             """;
     private static final String INSERIR_COBERTURA = """
@@ -106,6 +145,7 @@ public final class SqliteRepositorio {
                 switch (versao) {
                     case 0 -> criarEsquema(comando);
                     case 1 -> migrarFundoAFundo(comando);
+                    case 2 -> migrarFontesAnuais(comando);
                     case VERSAO_ESQUEMA -> { }
                     default -> throw new SQLException("Versão de esquema SQLite incompatível: " + versao);
                 }
@@ -120,6 +160,8 @@ public final class SqliteRepositorio {
     private static void criarEsquema(Statement comando) throws SQLException {
         comando.execute(CRIAR_COBERTURA);
         comando.execute(CRIAR_REPASSES);
+        comando.execute(CRIAR_FONTES_ANUAIS);
+        comando.execute(CRIAR_REPASSES_ANUAIS);
         criarIndices(comando);
         comando.execute("PRAGMA user_version = " + VERSAO_ESQUEMA);
     }
@@ -130,6 +172,14 @@ public final class SqliteRepositorio {
         comando.execute("CREATE INDEX IF NOT EXISTS repasse_municipio ON repasse (municipio_chave)");
         comando.execute("CREATE INDEX IF NOT EXISTS repasse_codigo_municipio ON repasse (codigo_municipio)");
         comando.execute("CREATE INDEX IF NOT EXISTS repasse_ibge_base ON repasse (substr(codigo_municipio, 1, 6))");
+        comando.execute("CREATE INDEX IF NOT EXISTS anual_municipio_periodo ON repasse_anual (municipio_codigo, fonte_id)");
+    }
+
+    private static void migrarFontesAnuais(Statement comando) throws SQLException {
+        comando.execute(CRIAR_FONTES_ANUAIS);
+        comando.execute(CRIAR_REPASSES_ANUAIS);
+        criarIndices(comando);
+        comando.execute("PRAGMA user_version = " + VERSAO_ESQUEMA);
     }
 
     private static void migrarFundoAFundo(Statement comando) throws SQLException {
@@ -137,6 +187,8 @@ public final class SqliteRepositorio {
         comando.execute("ALTER TABLE cobertura RENAME TO cobertura_v1");
         comando.execute(CRIAR_COBERTURA);
         comando.execute(CRIAR_REPASSES);
+        comando.execute(CRIAR_FONTES_ANUAIS);
+        comando.execute(CRIAR_REPASSES_ANUAIS);
         comando.execute("""
                 INSERT INTO cobertura (tipo_consulta, ano, mes, fonte, quantidade, atualizada_em)
                 SELECT 2, ano, mes, fonte, quantidade, atualizada_em FROM cobertura_v1
@@ -336,6 +388,134 @@ public final class SqliteRepositorio {
             throw falha;
         }
     }
+
+    public long importarAnual(String nomeFonte, int ano, String nomeArquivo, String sha256,
+                              List<RepasseAnual> registros) throws SQLException {
+        if (ano < 1 || ano > 9999 || registros.isEmpty()) {
+            throw new IllegalArgumentException("Ano ou conteúdo anual inválido");
+        }
+        try (Connection conexao = conectar()) {
+            conexao.setAutoCommit(false);
+            try {
+                long fonteId;
+                try (PreparedStatement localizar = conexao.prepareStatement("""
+                        SELECT fonte_id FROM fonte_anual
+                        WHERE nome_fonte = ? AND periodo_referencia = ? AND sha256 = ?
+                        """)) {
+                    localizar.setString(1, nomeFonte);
+                    localizar.setInt(2, ano);
+                    localizar.setString(3, sha256);
+                    try (ResultSet resultado = localizar.executeQuery()) {
+                        if (resultado.next()) {
+                            conexao.commit();
+                            return resultado.getLong(1);
+                        }
+                    }
+                }
+                try (PreparedStatement inserirFonte = conexao.prepareStatement("""
+                        INSERT INTO fonte_anual
+                        (nome_fonte, periodo_referencia, nome_arquivo, sha256, importada_em, quantidade_alagoas)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """, Statement.RETURN_GENERATED_KEYS)) {
+                    inserirFonte.setString(1, nomeFonte);
+                    inserirFonte.setInt(2, ano);
+                    inserirFonte.setString(3, nomeArquivo);
+                    inserirFonte.setString(4, sha256);
+                    inserirFonte.setString(5, Instant.now().toString());
+                    inserirFonte.setInt(6, registros.size());
+                    inserirFonte.executeUpdate();
+                    try (ResultSet chaves = inserirFonte.getGeneratedKeys()) {
+                        if (!chaves.next()) throw new SQLException("SQLite não retornou o identificador da fonte anual");
+                        fonteId = chaves.getLong(1);
+                    }
+                }
+                try (PreparedStatement inserir = conexao.prepareStatement("""
+                        INSERT INTO repasse_anual
+                        (fonte_id, numero_linha, municipio_codigo, municipio_nome, uf, bloco, grupo, estrategia,
+                         entidade_documento, entidade_nome, banco, agencia, conta, tipo_repasse, tipo_repasse_estado,
+                         indicador_faf, indicador_hu, data_ultima_liberacao, bruto_centavos, liquido_centavos,
+                         saldo_centavos, data_saldo)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """)) {
+                    for (RepasseAnual r : registros) {
+                        inserir.setLong(1, fonteId);
+                        inserir.setInt(2, r.numeroLinha());
+                        inserir.setString(3, r.municipioCodigo());
+                        inserir.setString(4, r.municipioNome());
+                        inserir.setString(5, r.uf());
+                        inserir.setString(6, r.bloco());
+                        inserir.setString(7, r.grupo());
+                        inserir.setString(8, r.estrategia());
+                        inserir.setString(9, r.entidadeDocumento());
+                        inserir.setString(10, r.entidadeNome());
+                        inserir.setString(11, r.banco());
+                        inserir.setString(12, r.agencia());
+                        inserir.setString(13, r.conta());
+                        inserir.setString(14, r.tipoRepasse());
+                        inserir.setString(15, r.tipoRepasseEstado());
+                        inserir.setString(16, r.indicadorFaf());
+                        inserir.setString(17, r.indicadorHu());
+                        inserir.setString(18, r.dataUltimaLiberacao());
+                        inserir.setLong(19, r.brutoCentavos());
+                        inserir.setLong(20, r.liquidoCentavos());
+                        if (r.saldoCentavos() == null) inserir.setNull(21, java.sql.Types.BIGINT);
+                        else inserir.setLong(21, r.saldoCentavos());
+                        inserir.setString(22, r.dataSaldo());
+                        inserir.addBatch();
+                    }
+                    inserir.executeBatch();
+                }
+                conexao.commit();
+                return fonteId;
+            } catch (SQLException | RuntimeException falha) {
+                reverter(conexao, falha);
+                throw falha;
+            }
+        }
+    }
+
+    public List<RepasseAnual> consultarAnual(int ano, String codigoMunicipio, String bloco) throws SQLException {
+        StringBuilder sql = new StringBuilder("""
+                SELECT a.numero_linha, a.municipio_codigo, a.municipio_nome, a.uf, a.bloco, a.grupo,
+                       a.estrategia, a.entidade_documento, a.entidade_nome, a.banco, a.agencia, a.conta,
+                       a.tipo_repasse, a.tipo_repasse_estado, a.indicador_faf, a.indicador_hu,
+                       a.data_ultima_liberacao, a.bruto_centavos, a.liquido_centavos, a.saldo_centavos, a.data_saldo
+                FROM repasse_anual a JOIN fonte_anual f ON f.fonte_id = a.fonte_id
+                WHERE f.periodo_referencia = ?
+                """);
+        if (codigoMunicipio != null) sql.append(" AND a.municipio_codigo = ?");
+        if (bloco != null) sql.append(" AND a.bloco = ?");
+        sql.append(" ORDER BY a.municipio_nome, a.bloco, a.entidade_nome, a.numero_linha");
+        var itens = new ArrayList<RepasseAnual>();
+        try (Connection conexao = conectar(); PreparedStatement consulta = conexao.prepareStatement(sql.toString())) {
+            consulta.setInt(1, ano);
+            int parametro = 2;
+            if (codigoMunicipio != null) consulta.setString(parametro++, codigoMunicipio);
+            if (bloco != null) consulta.setString(parametro, bloco);
+            try (ResultSet r = consulta.executeQuery()) {
+                while (r.next()) {
+                    long saldo = r.getLong("saldo_centavos");
+                    Long saldoOpcional = r.wasNull() ? null : saldo;
+                    itens.add(new RepasseAnual(r.getInt("numero_linha"), r.getString("municipio_codigo"),
+                            r.getString("municipio_nome"), r.getString("uf"), r.getString("bloco"),
+                            r.getString("grupo"), r.getString("estrategia"), r.getString("entidade_documento"),
+                            r.getString("entidade_nome"), r.getString("banco"), r.getString("agencia"),
+                            r.getString("conta"), r.getString("tipo_repasse"), r.getString("tipo_repasse_estado"),
+                            r.getString("indicador_faf"), r.getString("indicador_hu"),
+                            r.getString("data_ultima_liberacao"), r.getLong("bruto_centavos"),
+                            r.getLong("liquido_centavos"), saldoOpcional, r.getString("data_saldo")));
+                }
+            }
+        }
+        return List.copyOf(itens);
+    }
+
+    public record RepasseAnual(int numeroLinha, String municipioCodigo, String municipioNome, String uf,
+                               String bloco, String grupo, String estrategia, String entidadeDocumento,
+                               String entidadeNome, String banco, String agencia, String conta,
+                               String tipoRepasse, String tipoRepasseEstado, String indicadorFaf,
+                               String indicadorHu, String dataUltimaLiberacao, long brutoCentavos,
+                               long liquidoCentavos, Long saldoCentavos, String dataSaldo) {}
 
     private static void reverter(Connection conexao, Exception falha) {
         try {
