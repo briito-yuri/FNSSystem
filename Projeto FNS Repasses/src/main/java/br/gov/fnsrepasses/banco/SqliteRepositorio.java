@@ -34,7 +34,7 @@ public final class SqliteRepositorio {
     private static final Pattern MARCAS_DIACRITICAS = Pattern.compile("\\p{M}+");
     private static final Pattern ESPACOS = Pattern.compile("[\\p{Z}\\s]+");
     private static final Pattern CODIGO_IBGE = Pattern.compile("[0-9]{6,7}");
-    private static final int VERSAO_ESQUEMA = 3;
+    private static final int VERSAO_ESQUEMA = 4;
     private static final String CRIAR_COBERTURA = """
             CREATE TABLE IF NOT EXISTS cobertura (
                 tipo_consulta INTEGER NOT NULL CHECK (tipo_consulta IN (2, 3)),
@@ -106,6 +106,45 @@ public final class SqliteRepositorio {
                 PRIMARY KEY (fonte_id, numero_linha)
             ) STRICT
             """;
+    private static final String CRIAR_FONTES_CGU = """
+            CREATE TABLE IF NOT EXISTS fonte_cgu_mensal (
+                fonte_id INTEGER PRIMARY KEY,
+                periodo_referencia TEXT NOT NULL CHECK (periodo_referencia GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]'),
+                nome_arquivo TEXT NOT NULL,
+                url_fonte TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                importada_em TEXT NOT NULL,
+                quantidade_alagoas_fns INTEGER NOT NULL CHECK (quantidade_alagoas_fns >= 0),
+                UNIQUE (periodo_referencia, sha256)
+            ) STRICT
+            """;
+    private static final String CRIAR_TRANSFERENCIAS_CGU = """
+            CREATE TABLE IF NOT EXISTS transferencia_cgu_mensal (
+                fonte_id INTEGER NOT NULL REFERENCES fonte_cgu_mensal(fonte_id) ON DELETE CASCADE,
+                numero_linha INTEGER NOT NULL,
+                tipo_transferencia TEXT NOT NULL,
+                tipo_favorecido TEXT NOT NULL,
+                uf TEXT NOT NULL,
+                municipio_codigo_siafi TEXT,
+                municipio_nome TEXT,
+                orgao_codigo_siafi TEXT NOT NULL,
+                orgao_nome TEXT NOT NULL,
+                ug_codigo TEXT NOT NULL,
+                ug_nome TEXT NOT NULL,
+                funcao TEXT,
+                subfuncao TEXT,
+                programa TEXT,
+                acao_codigo TEXT,
+                acao_nome TEXT,
+                modalidade_aplicacao_codigo TEXT,
+                modalidade_aplicacao_nome TEXT,
+                favorecido_codigo TEXT,
+                favorecido_nome TEXT NOT NULL,
+                valor_centavos INTEGER NOT NULL,
+                dados_fonte TEXT NOT NULL,
+                PRIMARY KEY (fonte_id, numero_linha)
+            ) STRICT
+            """;
     private static final String INSERIR_COBERTURA = """
             INSERT INTO cobertura (tipo_consulta, ano, mes, fonte, quantidade, atualizada_em)
             VALUES (?, ?, ?, ?, ?, ?)
@@ -146,6 +185,7 @@ public final class SqliteRepositorio {
                     case 0 -> criarEsquema(comando);
                     case 1 -> migrarFundoAFundo(comando);
                     case 2 -> migrarFontesAnuais(comando);
+                    case 3 -> migrarTransferenciasCgu(comando);
                     case VERSAO_ESQUEMA -> { }
                     default -> throw new SQLException("Versão de esquema SQLite incompatível: " + versao);
                 }
@@ -162,6 +202,8 @@ public final class SqliteRepositorio {
         comando.execute(CRIAR_REPASSES);
         comando.execute(CRIAR_FONTES_ANUAIS);
         comando.execute(CRIAR_REPASSES_ANUAIS);
+        comando.execute(CRIAR_FONTES_CGU);
+        comando.execute(CRIAR_TRANSFERENCIAS_CGU);
         criarIndices(comando);
         comando.execute("PRAGMA user_version = " + VERSAO_ESQUEMA);
     }
@@ -173,11 +215,23 @@ public final class SqliteRepositorio {
         comando.execute("CREATE INDEX IF NOT EXISTS repasse_codigo_municipio ON repasse (codigo_municipio)");
         comando.execute("CREATE INDEX IF NOT EXISTS repasse_ibge_base ON repasse (substr(codigo_municipio, 1, 6))");
         comando.execute("CREATE INDEX IF NOT EXISTS anual_municipio_periodo ON repasse_anual (municipio_codigo, fonte_id)");
+        comando.execute("CREATE INDEX IF NOT EXISTS cgu_mensal_periodo ON transferencia_cgu_mensal (fonte_id, numero_linha)");
+        comando.execute("CREATE INDEX IF NOT EXISTS cgu_mensal_municipio ON transferencia_cgu_mensal (municipio_nome)");
+        comando.execute("CREATE INDEX IF NOT EXISTS cgu_mensal_favorecido ON transferencia_cgu_mensal (favorecido_codigo)");
     }
 
     private static void migrarFontesAnuais(Statement comando) throws SQLException {
         comando.execute(CRIAR_FONTES_ANUAIS);
         comando.execute(CRIAR_REPASSES_ANUAIS);
+        comando.execute(CRIAR_FONTES_CGU);
+        comando.execute(CRIAR_TRANSFERENCIAS_CGU);
+        criarIndices(comando);
+        comando.execute("PRAGMA user_version = " + VERSAO_ESQUEMA);
+    }
+
+    private static void migrarTransferenciasCgu(Statement comando) throws SQLException {
+        comando.execute(CRIAR_FONTES_CGU);
+        comando.execute(CRIAR_TRANSFERENCIAS_CGU);
         criarIndices(comando);
         comando.execute("PRAGMA user_version = " + VERSAO_ESQUEMA);
     }
@@ -189,6 +243,8 @@ public final class SqliteRepositorio {
         comando.execute(CRIAR_REPASSES);
         comando.execute(CRIAR_FONTES_ANUAIS);
         comando.execute(CRIAR_REPASSES_ANUAIS);
+        comando.execute(CRIAR_FONTES_CGU);
+        comando.execute(CRIAR_TRANSFERENCIAS_CGU);
         comando.execute("""
                 INSERT INTO cobertura (tipo_consulta, ano, mes, fonte, quantidade, atualizada_em)
                 SELECT 2, ano, mes, fonte, quantidade, atualizada_em FROM cobertura_v1
@@ -473,6 +529,166 @@ public final class SqliteRepositorio {
             }
         }
     }
+
+    public long importarCguMensal(String periodo, String nomeArquivo, String urlFonte, String sha256,
+                                  List<TransferenciaCguMensal> registros) throws SQLException {
+        if (periodo == null || !periodo.matches("[0-9]{4}-(0[1-9]|1[0-2])") || registros.isEmpty()) {
+            throw new IllegalArgumentException("Período ou conteúdo mensal CGU inválido");
+        }
+        try (Connection conexao = conectar()) {
+            conexao.setAutoCommit(false);
+            try {
+                try (PreparedStatement localizar = conexao.prepareStatement("""
+                        SELECT fonte_id FROM fonte_cgu_mensal WHERE periodo_referencia = ? AND sha256 = ?
+                        """)) {
+                    localizar.setString(1, periodo);
+                    localizar.setString(2, sha256);
+                    try (ResultSet resultado = localizar.executeQuery()) {
+                        if (resultado.next()) {
+                            conexao.commit();
+                            return resultado.getLong(1);
+                        }
+                    }
+                }
+                long fonteId;
+                try (PreparedStatement inserirFonte = conexao.prepareStatement("""
+                        INSERT INTO fonte_cgu_mensal
+                        (periodo_referencia, nome_arquivo, url_fonte, sha256, importada_em, quantidade_alagoas_fns)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """, Statement.RETURN_GENERATED_KEYS)) {
+                    inserirFonte.setString(1, periodo);
+                    inserirFonte.setString(2, nomeArquivo);
+                    inserirFonte.setString(3, urlFonte);
+                    inserirFonte.setString(4, sha256);
+                    inserirFonte.setString(5, Instant.now().toString());
+                    inserirFonte.setInt(6, registros.size());
+                    inserirFonte.executeUpdate();
+                    try (ResultSet chaves = inserirFonte.getGeneratedKeys()) {
+                        if (!chaves.next()) throw new SQLException("SQLite não retornou o identificador da fonte CGU");
+                        fonteId = chaves.getLong(1);
+                    }
+                }
+                try (PreparedStatement inserir = conexao.prepareStatement("""
+                        INSERT INTO transferencia_cgu_mensal
+                        (fonte_id, numero_linha, tipo_transferencia, tipo_favorecido, uf,
+                         municipio_codigo_siafi, municipio_nome, orgao_codigo_siafi, orgao_nome,
+                         ug_codigo, ug_nome, funcao, subfuncao, programa, acao_codigo, acao_nome,
+                         modalidade_aplicacao_codigo, modalidade_aplicacao_nome, favorecido_codigo,
+                         favorecido_nome, valor_centavos, dados_fonte)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """)) {
+                    for (TransferenciaCguMensal r : registros) {
+                        inserir.setLong(1, fonteId);
+                        inserir.setInt(2, r.numeroLinha());
+                        inserir.setString(3, r.tipoTransferencia());
+                        inserir.setString(4, r.tipoFavorecido());
+                        inserir.setString(5, r.uf());
+                        inserir.setString(6, r.municipioCodigoSiafi());
+                        inserir.setString(7, r.municipioNome());
+                        inserir.setString(8, r.orgaoCodigoSiafi());
+                        inserir.setString(9, r.orgaoNome());
+                        inserir.setString(10, r.ugCodigo());
+                        inserir.setString(11, r.ugNome());
+                        inserir.setString(12, r.funcao());
+                        inserir.setString(13, r.subfuncao());
+                        inserir.setString(14, r.programa());
+                        inserir.setString(15, r.acaoCodigo());
+                        inserir.setString(16, r.acaoNome());
+                        inserir.setString(17, r.modalidadeAplicacaoCodigo());
+                        inserir.setString(18, r.modalidadeAplicacaoNome());
+                        inserir.setString(19, r.favorecidoCodigo());
+                        inserir.setString(20, r.favorecidoNome());
+                        inserir.setLong(21, r.valorCentavos());
+                        try {
+                            inserir.setString(22, JSON.writeValueAsString(r.dadosFonte()));
+                        } catch (JsonProcessingException e) {
+                            throw new SQLException("Não foi possível serializar a linha original da CGU", e);
+                        }
+                        inserir.addBatch();
+                    }
+                    inserir.executeBatch();
+                }
+                conexao.commit();
+                return fonteId;
+            } catch (SQLException | RuntimeException falha) {
+                reverter(conexao, falha);
+                throw falha;
+            }
+        }
+    }
+
+    public CguPagina consultarCguMensal(String periodo, String municipio, int limite, int deslocamento)
+            throws SQLException {
+        if (periodo == null || !periodo.matches("[0-9]{4}-(0[1-9]|1[0-2])")
+                || limite < 1 || limite > 500 || deslocamento < 0) {
+            throw new IllegalArgumentException("Período, limite ou deslocamento inválido");
+        }
+        String fonte = """
+                FROM transferencia_cgu_mensal t JOIN fonte_cgu_mensal f ON f.fonte_id = t.fonte_id
+                WHERE f.fonte_id = (SELECT max(f2.fonte_id) FROM fonte_cgu_mensal f2
+                                    WHERE f2.periodo_referencia = ?)
+                """;
+        boolean fundoEstadual = "AL".equalsIgnoreCase(municipio);
+        String filtroMunicipio = municipio == null ? "" : fundoEstadual
+                ? " AND t.municipio_nome IS NULL"
+                : " AND (t.municipio_codigo_siafi = ? OR upper(t.municipio_nome) = upper(?))";
+        long total;
+        long soma;
+        try (Connection conexao = conectar(); PreparedStatement consulta = conexao.prepareStatement(
+                "SELECT count(*), coalesce(sum(t.valor_centavos), 0) " + fonte + filtroMunicipio)) {
+            consulta.setString(1, periodo);
+            if (municipio != null && !fundoEstadual) {
+                consulta.setString(2, municipio.strip());
+                consulta.setString(3, municipio.strip());
+            }
+            try (ResultSet r = consulta.executeQuery()) {
+                r.next(); total = r.getLong(1); soma = r.getLong(2);
+            }
+        }
+        String sql = """
+                SELECT t.numero_linha, t.tipo_transferencia, t.tipo_favorecido, t.uf,
+                       t.municipio_codigo_siafi, t.municipio_nome, t.orgao_codigo_siafi, t.orgao_nome,
+                       t.ug_codigo, t.ug_nome, t.funcao, t.subfuncao, t.programa, t.acao_codigo, t.acao_nome,
+                       t.modalidade_aplicacao_codigo, t.modalidade_aplicacao_nome, t.favorecido_codigo,
+                       t.favorecido_nome, t.valor_centavos, t.dados_fonte, f.nome_arquivo, f.url_fonte, f.sha256
+                """ + fonte + filtroMunicipio + " ORDER BY t.municipio_nome, t.favorecido_nome, t.acao_nome, t.numero_linha LIMIT ? OFFSET ?";
+        var itens = new ArrayList<TransferenciaCguMensal>();
+        String arquivoFonte = null, urlFonte = null, hashFonte = null;
+        try (Connection conexao = conectar(); PreparedStatement consulta = conexao.prepareStatement(sql)) {
+            consulta.setString(1, periodo);
+            int p = 2;
+            if (municipio != null && !fundoEstadual) { consulta.setString(p++, municipio.strip()); consulta.setString(p++, municipio.strip()); }
+            consulta.setInt(p++, limite);
+            consulta.setInt(p, deslocamento);
+            try (ResultSet r = consulta.executeQuery()) {
+                while (r.next()) {
+                    arquivoFonte = r.getString("nome_arquivo"); urlFonte = r.getString("url_fonte"); hashFonte = r.getString("sha256");
+                    itens.add(new TransferenciaCguMensal(r.getInt("numero_linha"), r.getString("tipo_transferencia"),
+                            r.getString("tipo_favorecido"), r.getString("uf"), r.getString("municipio_codigo_siafi"),
+                            r.getString("municipio_nome"), r.getString("orgao_codigo_siafi"), r.getString("orgao_nome"),
+                            r.getString("ug_codigo"), r.getString("ug_nome"), r.getString("funcao"), r.getString("subfuncao"),
+                            r.getString("programa"), r.getString("acao_codigo"), r.getString("acao_nome"),
+                            r.getString("modalidade_aplicacao_codigo"), r.getString("modalidade_aplicacao_nome"),
+                            r.getString("favorecido_codigo"), r.getString("favorecido_nome"), r.getLong("valor_centavos"),
+                            JSON.readValue(r.getString("dados_fonte"), TIPO_DETALHES)));
+                }
+            }
+        } catch (JsonProcessingException e) {
+            throw new SQLException("Não foi possível ler os dados de origem da CGU", e);
+        }
+        return new CguPagina(periodo, total, soma, arquivoFonte, urlFonte, hashFonte, itens);
+    }
+
+    public record TransferenciaCguMensal(int numeroLinha, String tipoTransferencia, String tipoFavorecido,
+                                        String uf, String municipioCodigoSiafi, String municipioNome,
+                                        String orgaoCodigoSiafi, String orgaoNome, String ugCodigo, String ugNome,
+                                        String funcao, String subfuncao, String programa, String acaoCodigo,
+                                        String acaoNome, String modalidadeAplicacaoCodigo, String modalidadeAplicacaoNome,
+                                        String favorecidoCodigo, String favorecidoNome, long valorCentavos,
+                                        Map<String, String> dadosFonte) {}
+
+    public record CguPagina(String periodoReferencia, long total, long valorCentavos, String arquivoFonte,
+                            String urlFonte, String sha256, List<TransferenciaCguMensal> itens) {}
 
     public List<RepasseAnual> consultarAnual(int ano, String codigoMunicipio, String bloco) throws SQLException {
         StringBuilder sql = new StringBuilder("""

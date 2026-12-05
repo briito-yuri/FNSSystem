@@ -2,7 +2,7 @@
 
 Back-end local em Java para consultar pagamentos do Fundo Nacional de Saúde (FNS) em Alagoas, com os 102 municípios e o Fundo Estadual de Saúde. O aplicativo cria seu banco SQLite incorporado ao JAR.
 
-A versão atual consulta as modalidades Fundo a Fundo (`2`) e Outros Pagamentos (`3`) pela fonte mensal e mantém uma ingestão separada para arquivos anuais oficiais. O esquema SQLite armazena os agregados anuais em tabelas próprias, sem confundi-los com pagamentos mensais. `./mvnw -B -ntp clean verify` passou com 10 testes. Foram importados arquivos anuais de 2020 e 2025 para validação local; a tela da Consulta Detalhada está atualmente parada em “Aguarde” no navegador do usuário, então a repetição da validação mensal de Outros Pagamentos segue pendente. [Levantamento técnico](../Time%20Backend/Levantamento%20T%C3%A9cnico.md)
+A versão atual consulta Fundo a Fundo (`2`) e Outros Pagamentos (`3`) pela fonte mensal do FNS e mantém tabelas distintas para os agregados anuais oficiais e para a série mensal alternativa da CGU. O importador CGU e a rota de consulta foram validados com um ZIP oficial de julho de 2025. Esses dados mensais por favorecido/ação não têm ordem bancária nem bloco FNS e não substituem o detalhe da Consulta FNS. A tela da Consulta Detalhada está parada em “Aguarde” e o probe local expirou; os dados já gravados no SQLite continuam consultáveis sem rede. `./mvnw -B -ntp clean verify` passou com 11 testes. [Levantamento técnico](../Time%20Backend/Levantamento%20T%C3%A9cnico.md)
 
 ## Executar
 
@@ -43,6 +43,7 @@ java -jar target/fns-repasses.jar atualizar --de 2025-07 --ate 2025-07 --tipo-co
 | `GET /api/totais` | Quantidade, valor bruto, descontos e valor líquido dos filtros selecionados |
 | `GET /api/cobertura` | Mês, modalidade, quantidade, fonte e data de atualização |
 | `GET /api/repasses-anuais?ano=2020` | Linhas do agregado anual oficial, opcionalmente filtradas por `municipio` ou `bloco` |
+| `GET /api/transferencias-cgu?mes=2025-07` | Linhas mensais da CGU para a UG do FNS em AL, com paginação, soma no recorte e fonte/hash |
 | `GET /api/atualizacoes` | Progresso ou resultado da atualização da sessão atual |
 
 Repasses, resumo, totais e opções aceitam `de`, `ate`, `ano`, `mes` de 1 a 12, `municipio`, `tipoConsulta`, `bloco` e `tipoRepasse`. Repita `tipoConsulta`, `bloco` ou `tipoRepasse` para incluir vários valores na mesma consulta. Use o código IBGE ou o nome completo para `municipio`, e `municipio=AL` para o Fundo Estadual. Repasses aceitam `limite` de 1 a 500 e `deslocamento` a partir de zero.
@@ -70,6 +71,17 @@ java -jar target/fns-repasses.jar importar-anual --banco dados/anual-fns.sqlite 
 ```
 
 Os downloads e o banco de validação ficam em `dados/` e não entram no Git. A leitura do arquivo XLSX de 2025 neste ambiente foi executada com heap ampliado (`java -Xmx4g -jar ...`). Os resultados locais e os comandos completos estão em [Continuidade do Projeto](../Time%20Backend/Continuidade%20do%20Projeto.md).
+
+### Fonte mensal alternativa da CGU
+
+O Portal da Transparência da CGU oferece ZIP por mês em `https://portaldatransparencia.gov.br/download-de-dados/transferencias/AAAAMM`. O importador filtra UF `AL` e UG `257001` (Diretoria Executiva do Fundo Nacional de Saúde), persiste todas as colunas originais em `dados_fonte` e cria tabelas exclusivas `fonte_cgu_mensal` e `transferencia_cgu_mensal`.
+
+```bash
+java -jar target/fns-repasses.jar importar-cgu-mensal --arquivo dados/fontes/alternativas/202507_Transferencias.zip --mes 2025-07
+curl 'http://127.0.0.1:8765/api/transferencias-cgu?mes=2025-07&municipio=AGUA+BRANCA'
+```
+
+A série CGU tem agregação mensal por favorecido e dimensões orçamentárias. O seu código municipal é SIAFI, mantido separado do IBGE, e sua classificação de transferência/modalidade não é o bloco nem o tipo de consulta da tela FNS. Os dados dessa rota não entram em `/api/repasses`, `/api/resumo` ou `/api/totais`; as consultas da série FNS mantêm a mesma fonte primária e o mesmo fluxo quando o serviço voltar.
 
 ## Testes
 

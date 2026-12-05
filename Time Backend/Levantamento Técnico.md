@@ -51,6 +51,18 @@ O FNS muda as classificações de bloco ao longo da série. O coletor conserva o
 - Em caso de falha, localize o período na mensagem de atualização ou na cobertura. A carga automática tenta preencher os meses pendentes. Para retomar pelo terminal, informe o primeiro mês faltante em `atualizar --de AAAA-MM`.
 - Para mover ou copiar a base, aguarde a conclusão da atualização e encerre o processo Java antes de copiar o arquivo SQLite. O novo caminho pode ser escolhido com `--banco`.
 
+## Fonte alternativa mensal já validada
+
+O Portal da Transparência da CGU oferece ZIPs mensais de Transferências, com competência `AAAA-MM`, município do favorecido, órgão e Unidade Gestora, identificação do favorecido e valor. A amostra de julho de 2025 identifica a UG `257001` como Diretoria Executiva do Fundo Nacional de Saúde, e a seleção `UF=AL + UG=257001` deu 1.094 linhas.
+
+O back-end grava essa fonte nas tabelas `fonte_cgu_mensal` e `transferencia_cgu_mensal` e atende `GET /api/transferencias-cgu`. O endpoint mensal pode filtrar por município via nome ou código SIAFI, além de `municipio=AL` para linhas estaduais. O JSON original com as 36 colunas é preservado para auditoria. A integração não transforma código SIAFI em IBGE nem converte ação orçamentária em bloco FNS.
+
+A CGU fornece uma agregação mensal por favorecido e atributos orçamentários; não contém o evento de pagamento do FNS com data/número de ordem bancária nem bloco de financiamento FNS. Por isso essa fonte é uma série alternativa e separada, não participa de `/api/repasses`, `/api/resumo` ou `/api/totais`. Ela serve para consulta mensal de transparência e não para validar o total exato da Consulta Detalhada.
+
+**Procedência e teste local:** [download oficial CGU para jul/2025](https://portaldatransparencia.gov.br/download-de-dados/transferencias/202507), [dicionário](https://portaldatransparencia.gov.br/dicionario-de-dados/recursos-transferidos). Depois da carga, as 1.094 linhas e 37.884.073.405 centavos coincidiram com uma leitura independente do CSV no ZIP. A chamada de API local entregou o mesmo total, e `integrity_check`/`foreign_key_check` passaram.
+
+**Disponibilidade atual da fonte FNS:** um teste local de `https://consultafns.saude.gov.br/recursos/anos` (`curl --connect-timeout 5 --max-time 10`) recebeu curl 28: `Failed to connect ... port 443 after 5006 ms: Timeout was reached`, HTTP 000. A Consulta Detalhada continua sendo a fonte primária quando voltar; a CGU não muda essa decisão. Consultas ao FNS permanecem persistidas por mês e modalidade para operar offline entre atualizações.
+
 ## Desafios e como foram tratados
 
 | Desafio | Decisão técnica |

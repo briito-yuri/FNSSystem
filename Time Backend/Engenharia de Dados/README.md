@@ -56,3 +56,11 @@ Resultados SQLite conferidos por consulta direta após a importação:
 | `repasse-faf-2025.xlsx` / 2025 | 2.487 | 102 | 2 | 409.180.973.799 | 401.748.594.677 |
 
 O teste automatizado também garante que a reimportação de um arquivo idêntico não duplica a fonte e que a ingestão anual não cria pagamentos mensais. `PRAGMA integrity_check` respondeu `ok`. As fontes locais e o banco de validação permanecem excluídos do Git.
+
+## Alternativa mensal CGU testada
+
+O acesso local a `consultafns.saude.gov.br/recursos/anos` expirou com timeout TCP na porta 443 (curl 28, 5.006 s); a tela mostrada pelo usuário ficou carregando. Isso não muda o método primário quando o serviço voltar: o coletor `FonteConsultaDetalhada` continua consultando as modalidades mês a mês, e o SQLite continua sendo a base das telas. Em paralelo, a página de downloads da [CGU](https://portaldatransparencia.gov.br/download-de-dados/transferencias) publica ZIP por mês e o [dicionário de dados](https://portaldatransparencia.gov.br/dicionario-de-dados/recursos-transferidos) declara Ano/Mês, município favorecido, órgão/UG, favorecido e valor.
+
+Baixei julho de 2025 por `https://portaldatransparencia.gov.br/download-de-dados/transferencias/202507`. O arquivo oferece valores mensais por beneficiário e rubricas orçamentárias, com identificação da UG `257001` (Diretoria Executiva do FNS). Na amostra AL/UG 257001, o CSV tem 1.094 linhas, 120 documentos de favorecidos e 102 municípios nomeados. O valor direto do CSV somou 37.884.073.405 centavos. O SQLite devolveu a mesma contagem e soma após importar.
+
+Essa fonte é granular por competência mensal e oferece linhas agregadas por favorecido/dimensões orçamentárias. Não equivale às linhas de pagamento da Consulta FNS: não tem ordem/data bancária nem bloco FNS. Não inferir classes ou valores faltantes por aproximação e não mesclar com FNS/anuais. A API REST da CGU pode fazer consultas mensais por órgão, tipo, UF e código IBGE, mas exige cadastro de e-mail e token; o download mensal aberto não pediu credencial. [Documentação oficial da API CGU](https://portaldatransparencia.gov.br/api-de-dados)

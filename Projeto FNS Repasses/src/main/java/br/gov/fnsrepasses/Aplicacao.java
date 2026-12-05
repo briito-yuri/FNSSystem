@@ -2,6 +2,7 @@ package br.gov.fnsrepasses;
 
 import br.gov.fnsrepasses.banco.SqliteRepositorio;
 import br.gov.fnsrepasses.anual.ImportadorAnualFns;
+import br.gov.fnsrepasses.cgu.ImportadorTransferenciasCgu;
 import br.gov.fnsrepasses.fonte.FonteConsultaDetalhada;
 import br.gov.fnsrepasses.modelo.TipoConsulta;
 
@@ -36,6 +37,7 @@ public final class Aplicacao {
                       java -jar fns-repasses.jar servir [--banco caminho] [--porta 8765] [--intervalo-minutos 1440]
                       java -jar fns-repasses.jar atualizar [--banco caminho] [--de AAAA|AAAA-MM] [--ate AAAA|AAAA-MM]
                                                           [--tipo-consulta 2|3]
+                      java -jar fns-repasses.jar importar-cgu-mensal --arquivo caminho.zip --mes AAAA-MM [--banco caminho]
                     Use --intervalo-minutos 0 para iniciar a API com o agendamento desligado.
                     Sem --tipo-consulta, a atualização abrange as duas modalidades.
                     """);
@@ -52,6 +54,19 @@ public final class Aplicacao {
                     Path.of(obrigatorio(parametros, "--arquivo")),
                     Integer.parseInt(obrigatorio(parametros, "--ano")));
             System.out.println("Fonte anual importada com identificador " + id);
+            return 0;
+        }
+        if (comando.equals("importar-cgu-mensal")) {
+            Map<String, String> parametros = opcoes(argumentos,
+                    Set.of("--banco", "--arquivo", "--mes"));
+            Path banco = Path.of(parametros.getOrDefault("--banco", "dados/fns-repasses.sqlite"))
+                    .toAbsolutePath().normalize();
+            var repositorio = new SqliteRepositorio(banco);
+            repositorio.inicializar();
+            long id = new ImportadorTransferenciasCgu(repositorio).importar(
+                    Path.of(obrigatorio(parametros, "--arquivo")),
+                    java.time.YearMonth.parse(obrigatorio(parametros, "--mes")));
+            System.out.println("Fonte mensal CGU importada com identificador " + id);
             return 0;
         }
         Map<String, String> opcoes = switch (comando) {

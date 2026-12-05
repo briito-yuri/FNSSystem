@@ -100,6 +100,13 @@ final class ServidorLocal implements AutoCloseable {
                     responder(troca, 200, repositorio.consultarAnual(
                             ano, parametros.unico("municipio", null), parametros.unico("bloco", null)));
                 }
+                case "/api/transferencias-cgu" -> {
+                    parametros.validar(Set.of("mes", "municipio", "limite", "deslocamento"));
+                    int limite = Integer.parseInt(parametros.unico("limite", "100"));
+                    int deslocamento = Integer.parseInt(parametros.unico("deslocamento", "0"));
+                    responder(troca, 200, repositorio.consultarCguMensal(
+                            parametros.unico("mes", ""), parametros.unico("municipio", null), limite, deslocamento));
+                }
                 case "/api/opcoes" -> {
                     parametros.validar(FILTROS);
                     var opcoesBanco = repositorio.opcoes(filtro(parametros));

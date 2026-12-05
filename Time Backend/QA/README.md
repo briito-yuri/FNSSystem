@@ -35,7 +35,7 @@ O SQLite passou nas verificações `integrity_check` e `foreign_key_check`. A qu
 
 ## Validação da versão ampliada
 
-Em 5 de dezembro de 2026, `./mvnw -B -ntp clean verify` concluiu com `BUILD SUCCESS`: 10 testes, zero falhas, zero erros e zero ignorados. O novo teste de importação anual valida o filtro de Alagoas, valores monetários em centavos, metadados de arquivo e ano, idempotência e isolamento da tabela mensal.
+Em 5 de dezembro de 2026, `./mvnw -B -ntp clean verify` concluiu com `BUILD SUCCESS`: 11 testes, zero falhas, zero erros e zero ignorados. Os testes de importação anual e mensal CGU validam escopo, valores monetários em centavos, metadados de arquivo e período, idempotência e isolamento de cada fonte.
 
 ## Importação anual oficial
 
@@ -55,3 +55,20 @@ java -Xmx4g -jar target/fns-repasses.jar importar-anual --banco dados/anual-fns.
 ```
 
 O XLSX exige heap maior que o padrão da JVM neste ambiente. A tela da Consulta Detalhada no print do usuário fica no estado “Aguarde”. A conferência ao nível de pagamentos de Outros Pagamentos em jan/2004 e jul/2025, incluindo a repetição da carga real mensal, ainda está pendente porque a consulta não conclui no navegador; os totais de referência anteriores permanecem documentados como referências, não como validação feita neste ciclo. [Consulta Detalhada do FNS](https://consultafns.saude.gov.br/#/detalhada)
+
+## Validação alternativa mensal CGU
+
+O teste de integração cria um ZIP em formato oficial, importa apenas linhas de Alagoas vinculadas à UG do FNS `257001`, confere R$ em centavos, rejeita linha de outra UF/UG, reimporta sem duplicar e consulta a rota HTTP local. A série continua isolada em relação a `repasse` e `repasse_anual`.
+
+O arquivo real `202507_Transferencias.zip`, baixado da página oficial de transferências mensais da CGU, foi lido de forma independente e depois importado no SQLite principal. Para competência 2025-07, UF AL e UG 257001:
+
+| Conferência | CSV oficial | SQLite | Resultado |
+| --- | ---: | ---: | --- |
+| Registros | 1.094 | 1.094 | Coincide |
+| Valor | 37.884.073.405 centavos | 37.884.073.405 centavos | Coincide |
+| Documentos de favorecidos distintos | 120 | 120 | Coincide |
+| Municípios nomeados | 102 | 102 | Coincide |
+
+API testada com a base real: `GET /api/transferencias-cgu?mes=2025-07&limite=1` retornou total 1.094 e valor 37.884.073.405 centavos; `municipio=AL` retornou 10 linhas e 4.552.155.123 centavos. Em paralelo, `/api/repasses?ano=2025&mes=7` continuou indicando 2.344 lançamentos da Consulta FNS, sem mistura com a série CGU. `PRAGMA integrity_check` retornou `ok`; `foreign_key_check` não retornou linhas.
+
+Limitação de equivalência: as linhas da CGU são agregações mensais por favorecido e rubricas. Não incluem OB/data bancária nem o bloco de financiamento da Consulta Detalhada. Servem como série de transparência mensal separada, não como validação dos totais FNS nem como substituta do detalhamento.
