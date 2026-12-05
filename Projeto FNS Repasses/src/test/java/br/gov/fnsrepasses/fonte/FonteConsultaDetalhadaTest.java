@@ -13,11 +13,10 @@ import java.time.YearMonth;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class FonteConsultaDetalhadaTest {
     @Test
-    void preservaClassificacaoHistoricaEExcluiIdentificadoresPessoais() throws Exception {
+    void preservaDadosPublicosDePessoaFisicaEJuridicaEClassificacaoHistorica() throws Exception {
         var portalSimulado = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         portalSimulado.createContext("/entidades", FonteConsultaDetalhadaTest::listarEntidades);
         portalSimulado.createContext("/detalhe-pagamento", FonteConsultaDetalhadaTest::listarPagamentos);
@@ -33,14 +32,17 @@ class FonteConsultaDetalhadaTest {
             assertEquals("OUTROS", antigo.tipoRepasse());
             assertEquals(1234, antigo.liquidoCentavos());
             assertEquals("2", antigo.detalhes().get("codigoBloco"));
-            for (String campo : List.of("cnpjOuCpfEntidade", "entidade", "banco", "agencia", "conta")) {
-                assertFalse(antigo.detalhes().containsKey(campo), campo);
-            }
+            assertEquals("00000000000", antigo.detalhes().get("cnpjOuCpfEntidade"));
+            assertEquals("PESSOA SIMULADA", antigo.detalhes().get("entidade"));
+            assertEquals("000", antigo.detalhes().get("banco"));
+            assertEquals("0000", antigo.detalhes().get("agencia"));
+            assertEquals("00000000", antigo.detalhes().get("conta"));
 
             var recente = fonte.buscar(YearMonth.of(2026, 12), 2).repasses().get(0);
             assertEquals("Estruturação da Rede de Serviços Públicos de Saúde", recente.bloco());
             assertEquals("11", recente.detalhes().get("codigoBloco"));
             assertEquals("ENTIDADE SIMULADA", recente.detalhes().get("entidade"));
+            assertEquals("00000000000000", recente.detalhes().get("cnpjOuCpfEntidade"));
         } finally {
             portalSimulado.stop(0);
         }
@@ -66,13 +68,15 @@ class FonteConsultaDetalhadaTest {
                     {"uf":"AL", "anoPagamento":2004, "mesPagamento":1, "id":{"indicadorFundoAFundo":"N"},
                      "codigoBloco":2, "nomeBloco":"MÉDIA E ALTA COMPLEXIDADE AMBULATORIAL E HOSPITALAR",
                      "tipoRepasse":"OUTROS", "valorLiquido":12.34, "valorTotal":12.34, "valorDescontoTotal":0,
-                     "codigoBanco":"000", "codigoAgencia":"0000", "contaCorrente":"00000000"}
+                     "codigoBanco":"000", "codigoAgencia":"0000", "contaCorrente":"00000000",
+                     "numeroDocumentoSiafi":"OB-PF-1"}
                     """);
         } else {
             responder(troca, """
                     {"uf":"AL", "anoPagamento":2026, "mesPagamento":12, "id":{"indicadorFundoAFundo":"S"},
-                     "codigoBloco":11, "nomeBloco":"Estruturação da Rede de Serviços Públicos de Saúde",
-                     "tipoRepasse":"MUNICIPAL", "valorLiquido":23.45, "valorTotal":23.45, "valorDescontoTotal":0}
+                    "codigoBloco":11, "nomeBloco":"Estruturação da Rede de Serviços Públicos de Saúde",
+                     "tipoRepasse":"MUNICIPAL", "valorLiquido":23.45, "valorTotal":23.45, "valorDescontoTotal":0,
+                     "numeroDocumentoSiafi":"OB-PJ-1"}
                     """);
         }
     }

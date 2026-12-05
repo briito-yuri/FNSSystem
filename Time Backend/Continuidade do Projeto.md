@@ -33,14 +33,15 @@ O dashboard deve consultar totais da API para o recorte completo. A tabela pagin
 | Reconhecimento do FNS | A equipe verificou o seletor oficial, o JSON por entidade, o cadastro municipal do IBGE e as limitações das exportações consolidadas. |
 | Primeira entrega Fundo a Fundo | A carga de janeiro de 2020 a dezembro de 2026 terminou com 84 meses e 136.497 pagamentos, conferidos por amostragem com o FNS. O back-end inclui coleta direta, SQLite, API local, agendamento e filtros geográficos. |
 | Tratamento de classificação | A equipe preservou repasses sem código de bloco em categoria própria. Os rótulos históricos do FNS também devem ser mantidos. |
-| Ampliação do back-end | A equipe implementou Outros Pagamentos, filtros múltiplos, total combinado, opções de bloco por período e intervalo por ano ou mês. Os oito testes passaram, incluindo a migração em base de teste. A conferência no banco principal vem em seguida. |
+| Ampliação do back-end | A equipe implementou Outros Pagamentos, filtros múltiplos, total combinado, opções de bloco por período e intervalo por ano ou mês. Os nove testes passaram, incluindo a migração em base de teste. A conferência ampliada com dados reais está pendente. |
+| Campos de beneficiários pessoa física | Por decisão do usuário, guardar e exibir os dados que o FNS publica, incluindo nome, documento e dados bancários. O teste do conector verifica detalhes de retorno para PF e PJ. |
 | Próxima etapa de produto | Conectar a interface à API aprovada, começando pela busca, pelo dashboard e pela prévia do relatório imprimível. |
 
 ## Ponto de retomada
 
 1. Consultar as fichas de [Engenharia Java](Engenharia%20Java/README.md), [Engenharia de Dados](Engenharia%20de%20Dados/README.md), [DevOps](DevOps/README.md) e [QA](QA/README.md) para ver a última entrega de cada responsável e os testes executados.
 2. Empacotar a versão ampliada com `./mvnw -B -ntp package` na pasta do projeto e confirmar a versão do SQLite. O banco principal contém os 84 meses Fundo a Fundo. A migração foi validada em teste e a conferência com o banco principal deve manter essa cobertura.
-3. Conferir janeiro de 2004 e julho de 2025. A atualização admite `atualizar --de 2004-01 --ate 2004-01` para as duas modalidades e `atualizar --de 2025-07 --ate 2025-07 --tipo-consulta 3` para Outros Pagamentos. Depois, consultar `/api/totais?de=2004-01&ate=2004-01&tipoConsulta=2&tipoConsulta=3` para testar a soma.
+3. Conferir janeiro de 2004 e julho de 2025, incluindo Outros Pagamentos. Ainda não foi executada a conferência ampliada na base local. A atualização admite `atualizar --de 2004-01 --ate 2004-01` para as duas modalidades e `atualizar --de 2025-07 --ate 2025-07 --tipo-consulta 3` para Outros Pagamentos. Depois, consultar `/api/totais?de=2004-01&ate=2004-01&tipoConsulta=2&tipoConsulta=3` para testar a soma.
 4. Usar o contrato da API e o levantamento técnico para detalhar as telas e o modelo dos relatórios na próxima etapa.
 
 ## Desafios que merecem acompanhamento
@@ -48,5 +49,5 @@ O dashboard deve consultar totais da API para o recorte completo. A tabela pagin
 - **Histórico do FNS.** As classificações de bloco variam por ano. A lista dos filtros deve refletir os rótulos registrados na base, inclusive os históricos.
 - **Cobertura e totais.** Um mês sem pagamentos após uma consulta concluída é diferente de um mês que ainda não foi carregado. Dashboard e relatório precisam refletir essa diferença.
 - **Volume da primeira carga.** A coleta precisa passar pelas entidades de cada modalidade. A gravação por mês e modalidade permite retomar depois de uma interrupção.
-- **Beneficiários de Outros Pagamentos.** A fonte inclui entidades privadas vinculadas a municípios. O coletor preserva o vínculo geográfico e os dados do pagamento. O CPF completo fica fora da base e da API.
+- **Beneficiários de Outros Pagamentos.** A fonte inclui beneficiários pessoas físicas e jurídicas vinculados a municípios. Por decisão do usuário, a aplicação preserva e expõe os nomes e os dados bancários que o FNS fornece para conferência pública dos repasses.
 - **Disponibilidade do portal.** A fonte é o serviço que alimenta a Consulta Detalhada. Mudanças de campos ou falhas de rede precisam aparecer no status da atualização. A última base válida permanece consultável.

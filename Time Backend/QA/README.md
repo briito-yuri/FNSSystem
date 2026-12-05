@@ -35,6 +35,6 @@ O SQLite passou nas verificações `integrity_check` e `foreign_key_check`. A qu
 
 ## Validação da versão ampliada
 
-Os oito testes automatizados da versão ampliada passaram. A suíte confirma a migração do banco anterior, a atualização separada de Fundo a Fundo e Outros Pagamentos, os filtros combinados, os recortes em anos inteiros ou meses anteriores a 2020 e a preservação do nome de cada bloco no período correspondente.
+Os nove testes automatizados da versão ampliada passaram. A suíte confirma a migração do banco anterior, a atualização separada de Fundo a Fundo e Outros Pagamentos, os filtros combinados, os recortes em anos inteiros ou meses anteriores a 2020 e a preservação do nome de cada bloco no período correspondente.
 
 A conferência com o portal usará janeiro de 2004 para as duas modalidades e julho de 2025 para Outros Pagamentos. A conferência da base atualizada e sua cobertura depende da conclusão dessa importação. [Consulta Detalhada do FNS](https://consultafns.saude.gov.br/#/detalhada)

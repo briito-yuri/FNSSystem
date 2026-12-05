@@ -44,7 +44,6 @@ public final class FonteConsultaDetalhada implements FonteRepasses {
     public static final String FONTE = "FNS — Consulta Detalhada";
     private static final URI ENDERECO = URI.create("https://consultafns.saude.gov.br/recursos/consulta-detalhada/");
     private static final String CNPJ_FUNDO_ESTADUAL_AL = "11659171000143";
-    private static final Pattern CNPJ = Pattern.compile("[A-Za-z0-9]{12}[0-9]{2}");
     private static final Pattern PONTUACAO_DOCUMENTO = Pattern.compile("[^A-Za-z0-9]");
     private static final int ITENS_POR_PAGINA = 500;
     private static final int REQUISICOES_SIMULTANEAS = 3;
@@ -346,13 +345,11 @@ public final class FonteConsultaDetalhada implements FonteRepasses {
         var detalhes = new LinkedHashMap<String, String>();
         incluir(detalhes, "codigoBloco", codigoBloco);
         String documento = PONTUACAO_DOCUMENTO.matcher(entidade.documento()).replaceAll("");
-        if (CNPJ.matcher(documento).matches()) {
-            detalhes.put("cnpjOuCpfEntidade", documento);
-            incluir(detalhes, "entidade", entidade.razaoSocial());
-            incluir(detalhes, "banco", texto(item, "codigoBanco"));
-            incluir(detalhes, "agencia", texto(item, "codigoAgencia"));
-            incluir(detalhes, "conta", texto(item, "contaCorrente"));
-        }
+        detalhes.put("cnpjOuCpfEntidade", documento);
+        incluir(detalhes, "entidade", entidade.razaoSocial());
+        incluir(detalhes, "banco", texto(item, "codigoBanco"));
+        incluir(detalhes, "agencia", texto(item, "codigoAgencia"));
+        incluir(detalhes, "conta", texto(item, "contaCorrente"));
         detalhes.put("esferaAdministrativa", entidade.esfera());
         incluir(detalhes, "tipoRepasseEstado", texto(item, "tipoRepasseEstado"));
         incluir(detalhes, "componente", texto(item, "nomeComponente"));
