@@ -1,0 +1,6 @@
+/target/
+/.mvn-cache/
+/dados/
+*.sqlite
+*.sqlite-*
+.DS_Store

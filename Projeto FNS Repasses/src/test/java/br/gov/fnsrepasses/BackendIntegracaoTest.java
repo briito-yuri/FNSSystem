@@ -1,0 +1,395 @@
+package br.gov.fnsrepasses;
+
+import br.gov.fnsrepasses.banco.SqliteRepositorio;
+import br.gov.fnsrepasses.modelo.Particao;
+import br.gov.fnsrepasses.modelo.Repasse;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.YearMonth;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+
+class BackendIntegracaoTest {
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Clock RELOGIO = Clock.fixed(Instant.parse("2020-02-14T12:00:00Z"), Atualizador.FUSO);
+    private static final YearMonth JANEIRO = YearMonth.of(2020, 1);
+    private static final YearMonth FEVEREIRO = YearMonth.of(2020, 2);
+
+    @TempDir
+    Path diretorio;
+
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private Path banco;
+    private SqliteRepositorio repositorio;
+
+    @BeforeEach
+    void prepararBanco() throws Exception {
+        banco = diretorio.resolve("base de integração.sqlite");
+        repositorio = new SqliteRepositorio(banco);
+        repositorio.inicializar();
+    }
+
+    @Test
+    void atualizaPelaApiEConsultaMunicipioFundoEstadualEBlocos() throws Exception {
+        var municipal = new Repasse("2700102", "Água Branca", "Manutenção", "Municipal",
+                10_010L, 10L, 10_000, Map.of("ordemBancaria", "1234"));
+        var outroMunicipal = new Repasse("2700102", "Água Branca", "Manutenção", "Municipal",
+                11_005L, 5L, 11_000, Map.of("ordemBancaria", "1235"));
+        var estadual = new Repasse("AL", "Fundo Estadual de Saúde de Alagoas", "Estruturação", "Estadual",
+                30_010L, 5L, 30_005, Map.of());
+        try (var atualizador = new Atualizador(meses -> (mes, tipo) -> particao(mes, tipo, municipal, outroMunicipal, estadual),
+                repositorio, banco, RELOGIO);
+             var servidor = new ServidorLocal(0, repositorio, atualizador)) {
+            int porta = servidor.iniciar();
+
+            JsonNode opcoes = consultar(porta, "/api/opcoes");
+            assertEquals(102, opcoes.path("municipios").size());
+            assertEquals("AL", opcoes.path("fundoEstadual").path("codigo").asText());
+
+            assertEquals(400, enviar(porta, "/api/atualizacoes?de=2020-02&ate=2020-01", true).statusCode());
+            var aceite = enviar(porta, "/api/atualizacoes?de=2020-01&ate=2020-01&tipoConsulta=2", true);
+            assertEquals(202, aceite.statusCode());
+            assertEquals("/api/atualizacoes", aceite.headers().firstValue("Location").orElseThrow());
+            assertEquals(3, aguardarAtualizacao(porta, "CONCLUIDA").path("registrosGravados").asInt());
+
+            JsonNode pagina = consultar(porta,
+                    "/api/repasses?ano=2020&mes=1&municipio=agua+branca&bloco=manutencao&tipoRepasse=municipal"
+                            + "&limite=1&deslocamento=1");
+            assertEquals(2, pagina.path("total").asInt());
+            assertEquals(1, pagina.path("itens").size());
+            JsonNode repasse = pagina.path("itens").get(0).path("repasse");
+            assertEquals("Água Branca", repasse.path("municipio").asText());
+            assertEquals("1235", repasse.path("detalhes").path("ordemBancaria").asText());
+
+            JsonNode fundo = consultar(porta, "/api/repasses?municipio=AL").path("itens").get(0).path("repasse");
+            assertEquals("Fundo Estadual de Saúde de Alagoas", fundo.path("municipio").asText());
+
+            JsonNode resumo = consultar(porta, "/api/resumo?ano=2020&mes=1");
+            assertEquals(2, resumo.size());
+            assertEquals("Estruturação", resumo.get(0).path("bloco").asText());
+            assertEquals(30_005, resumo.get(0).path("liquidoCentavos").asInt());
+            assertEquals("Manutenção", resumo.get(1).path("bloco").asText());
+            assertEquals(21_000, resumo.get(1).path("liquidoCentavos").asInt());
+        }
+    }
+
+    @Test
+    void preservaOMesQueFalhouEReexecutaSemDuplicar() throws Exception {
+        repositorio.substituir(List.of(particao(FEVEREIRO, repasse(100))));
+        var falhar = new AtomicBoolean(true);
+        var consultando = new CountDownLatch(1);
+        var liberar = new CountDownLatch(1);
+        try (var atualizador = new Atualizador(meses -> (mes, tipo) -> {
+            if (mes.equals(JANEIRO)) {
+                consultando.countDown();
+                if (!liberar.await(10, TimeUnit.SECONDS)) {
+                    throw new IOException("A fonte simulada permaneceu bloqueada");
+                }
+                return particao(mes, tipo, repasse(300));
+            }
+            if (falhar.get()) {
+                throw new IOException("Fonte temporariamente indisponível");
+            }
+            return particao(mes, tipo, repasse(500));
+        }, repositorio, banco, RELOGIO);
+             var servidor = new ServidorLocal(0, repositorio, atualizador)) {
+            int porta = servidor.iniciar();
+            String rota = "/api/atualizacoes?de=2020-01&ate=2020-02&tipoConsulta=2";
+            assertEquals(202, enviar(porta, rota, true).statusCode());
+            assertTrue(consultando.await(5, TimeUnit.SECONDS));
+            assertEquals(409, enviar(porta, rota, true).statusCode());
+            liberar.countDown();
+
+            JsonNode falha = aguardarAtualizacao(porta, "FALHOU");
+            assertEquals(1, falha.path("periodosConsultados").asInt());
+            assertEquals("2020-02", falha.path("periodoEmConsulta").asText());
+            assertEquals(100, consultar(porta, "/api/resumo?mes=2").get(0).path("liquidoCentavos").asInt());
+            assertEquals(300, consultar(porta, "/api/resumo?mes=1").get(0).path("liquidoCentavos").asInt());
+
+            falhar.set(false);
+            for (int tentativa = 0; tentativa < 2; tentativa++) {
+                assertEquals(202, enviar(porta, rota, true).statusCode());
+                aguardarAtualizacao(porta, "CONCLUIDA");
+            }
+            assertEquals(2, consultar(porta, "/api/repasses").path("total").asInt());
+            assertEquals(500, consultar(porta, "/api/resumo?mes=2").get(0).path("liquidoCentavos").asInt());
+        }
+    }
+
+    @Test
+    void agendaCargaInicialERegistraMesesSemPagamento() throws Exception {
+        try (var atualizador = new Atualizador(meses -> BackendIntegracaoTest::particao, repositorio, banco, RELOGIO);
+             var servidor = new ServidorLocal(0, repositorio, atualizador)) {
+            int porta = servidor.iniciar();
+            atualizador.agendar(Duration.ofDays(1));
+            JsonNode resultado = aguardarAtualizacao(porta, "CONCLUIDA");
+            assertEquals("AUTOMATICA", resultado.path("origem").asText());
+            assertEquals(4, resultado.path("periodosConsultados").asInt());
+            assertEquals(0, resultado.path("registrosGravados").asInt());
+
+            JsonNode cobertura = consultar(porta, "/api/cobertura");
+            assertEquals(4, cobertura.size());
+            assertEquals(Set.of("1/2", "1/3", "2/2", "2/3"), periodosCobertos(cobertura));
+            cobertura.forEach(periodo -> assertEquals(0, periodo.path("quantidade").asInt()));
+        }
+    }
+
+    @Test
+    void reverteSubstituicaoQuandoOBancoRejeitaUmaNovaLinha() throws Exception {
+        repositorio.substituir(List.of(particao(JANEIRO, repasse(100))));
+        var invalido = new Repasse("2700102", "Água Branca", " ", "Municipal",
+                200L, 0L, 200, Map.of());
+
+        assertThrows(SQLException.class,
+                () -> repositorio.substituir(List.of(particao(JANEIRO, repasse(400), invalido))));
+
+        try (var atualizador = new Atualizador(meses -> BackendIntegracaoTest::particao, repositorio, banco, RELOGIO);
+             var servidor = new ServidorLocal(0, repositorio, atualizador)) {
+            int porta = servidor.iniciar();
+            assertEquals(1, consultar(porta, "/api/repasses").path("total").asInt());
+            assertEquals(100, consultar(porta, "/api/resumo?mes=1").get(0).path("liquidoCentavos").asInt());
+            assertEquals(1, consultar(porta, "/api/cobertura").get(0).path("quantidade").asInt());
+        }
+    }
+
+    @Test
+    void migraRepassesLegadosParaFundoAFundoEAtualizaOutraModalidadeSemSobrescrever() throws Exception {
+        Path bancoLegado = diretorio.resolve("base da versão 1.sqlite");
+        criarBancoLegado(bancoLegado);
+        var repositorioLegado = new SqliteRepositorio(bancoLegado);
+        repositorioLegado.inicializar();
+        repositorioLegado.inicializar();
+        try (var atualizador = new Atualizador(meses -> (mes, tipo) -> particao(mes, tipo, repasse(200)),
+                repositorioLegado, bancoLegado, RELOGIO);
+             var servidor = new ServidorLocal(0, repositorioLegado, atualizador)) {
+            int porta = servidor.iniciar();
+            JsonNode legado = consultar(porta, "/api/repasses?ano=2020&mes=1&tipoConsulta=2");
+            assertEquals(1, legado.path("total").asInt());
+            JsonNode linha = legado.path("itens").get(0);
+            assertEquals(2, linha.path("tipoConsulta").asInt());
+            assertEquals(100, linha.path("repasse").path("liquidoCentavos").asInt());
+            assertEquals("42", linha.path("repasse").path("detalhes").path("numeroOrdemBancaria").asText());
+            JsonNode coberturaAnterior = consultar(porta, "/api/cobertura");
+            assertEquals(Set.of("1/2"), periodosCobertos(coberturaAnterior));
+            assertEquals("2026-12-05T12:00:00Z", coberturaAnterior.get(0).path("atualizadaEm").asText());
+
+            String rota = "/api/atualizacoes?de=2020-01&ate=2020-01&tipoConsulta=3";
+            assertEquals(202, enviar(porta, rota, true).statusCode());
+            aguardarAtualizacao(porta, "CONCLUIDA");
+
+            assertEquals(Set.of("1/2", "1/3"), periodosCobertos(consultar(porta, "/api/cobertura")));
+            assertEquals(100, consultar(porta, "/api/totais?tipoConsulta=2").path("liquidoCentavos").asInt());
+            assertEquals(200, consultar(porta, "/api/totais?tipoConsulta=3").path("liquidoCentavos").asInt());
+        }
+    }
+
+    @Test
+    void combinaModalidadesBlocosETiposDeRepasseNasConsultasETotais() throws Exception {
+        var estadual = new Repasse("AL", "Fundo Estadual de Saúde de Alagoas", "Estruturação", "Estadual",
+                235L, 5L, 230, Map.of());
+        var judicial = new Repasse("2700102", "Água Branca", "Sem bloco informado pelo FNS", "Ação Judicial",
+                400L, 0L, 400, Map.of());
+        var estruturaMunicipal = new Repasse("2700102", "Água Branca", "Estruturação", "Municipal",
+                505L, 5L, 500, Map.of());
+        try (var atualizador = new Atualizador(meses -> (mes, tipo) -> tipo == 2
+                ? particao(mes, tipo, repasse(120), estadual)
+                : particao(mes, tipo, repasse(310), judicial, estruturaMunicipal), repositorio, banco, RELOGIO);
+             var servidor = new ServidorLocal(0, repositorio, atualizador)) {
+            int porta = servidor.iniciar();
+            String rota = "/api/atualizacoes?de=2020-01&ate=2020-01";
+            assertEquals(202, enviar(porta, rota, true).statusCode());
+            aguardarAtualizacao(porta, "CONCLUIDA");
+
+            String filtro = "?ano=2020&mes=1&tipoConsulta=2&tipoConsulta=3"
+                    + "&bloco=manutencao&bloco=estruturacao"
+                    + "&tipoRepasse=municipal&tipoRepasse=acao+judicial";
+            JsonNode pagina = consultar(porta, "/api/repasses" + filtro);
+            assertEquals(3, pagina.path("total").asInt());
+            assertEquals(Set.of(2, 3), StreamSupport.stream(pagina.path("itens").spliterator(), false)
+                    .map(linha -> linha.path("tipoConsulta").asInt())
+                    .collect(Collectors.toSet()));
+            JsonNode resumo = consultar(porta, "/api/resumo" + filtro);
+            assertEquals(3, resumo.size());
+            JsonNode totais = consultar(porta, "/api/totais" + filtro);
+            assertEquals(3, totais.path("quantidade").asInt());
+            assertEquals(935, totais.path("brutoCentavos").asInt());
+            assertEquals(5, totais.path("descontoCentavos").asInt());
+            assertEquals(930, totais.path("liquidoCentavos").asInt());
+
+            JsonNode opcoes = consultar(porta, "/api/opcoes").path("tiposConsulta");
+            assertEquals(2, opcoes.size());
+            assertEquals(Set.of("Fundo a Fundo", "Outros Pagamentos"), StreamSupport.stream(opcoes.spliterator(), false)
+                    .map(opcao -> opcao.path("nome").asText())
+                    .collect(Collectors.toSet()));
+        }
+    }
+
+    @Test
+    void consultaAnosInteirosEIntervalosMensaisAntesDe2020() throws Exception {
+        repositorio.substituir(List.of(particao(YearMonth.of(2003, 12), repasse(500)),
+                particao(YearMonth.of(2005, 1), repasse(200))));
+        try (var atualizador = new Atualizador(meses -> (mes, tipo) -> particao(mes, tipo, repasse(mes.getMonthValue())),
+                repositorio, banco, RELOGIO);
+             var servidor = new ServidorLocal(0, repositorio, atualizador)) {
+            int porta = servidor.iniciar();
+            String rota = "/api/atualizacoes?de=2004&ate=2004&tipoConsulta=2";
+            assertEquals(202, enviar(porta, rota, true).statusCode());
+            assertEquals(12, aguardarAtualizacao(porta, "CONCLUIDA").path("periodosConsultados").asInt());
+
+            JsonNode anoCompleto = consultar(porta, "/api/totais?de=2004&ate=2004&tipoConsulta=2");
+            assertEquals(12, anoCompleto.path("quantidade").asInt());
+            assertEquals(78, anoCompleto.path("liquidoCentavos").asInt());
+            assertEquals(12, consultar(porta, "/api/repasses?ano=2004").path("total").asInt());
+            JsonNode meses = consultar(porta, "/api/resumo?de=2004-11&ate=2005-01&tipoConsulta=2");
+            assertEquals(3, meses.size());
+            assertEquals(2005, meses.get(0).path("ano").asInt());
+            assertEquals(1, meses.get(0).path("mes").asInt());
+            assertEquals(11, meses.get(2).path("mes").asInt());
+            assertEquals(223, consultar(porta, "/api/totais?de=2004-11&ate=2005-01")
+                    .path("liquidoCentavos").asInt());
+            assertEquals(12, consultar(porta, "/api/totais?de=2004-11&ate=2005-01&ano=2004&mes=12")
+                    .path("liquidoCentavos").asInt());
+        }
+    }
+
+    @Test
+    void preservaClassificacaoDeCadaEpocaEContextualizaOpcoes() throws Exception {
+        String historico = "MÉDIA E ALTA COMPLEXIDADE AMBULATORIAL E HOSPITALAR";
+        String atual = "Estruturação da Rede de Serviços Públicos de Saúde";
+        var antigo = new Repasse("2700102", "Água Branca", historico, "OUTROS",
+                300L, 0L, 300, Map.of("codigoBloco", "2"));
+        var recente = new Repasse("2700102", "Água Branca", atual, "MUNICIPAL",
+                500L, 0L, 500, Map.of("codigoBloco", "11"));
+        repositorio.substituir(List.of(particao(YearMonth.of(2004, 1), 3, antigo),
+                particao(YearMonth.of(2026, 12), 2, recente)));
+        Clock dezembro2026 = Clock.fixed(Instant.parse("2026-12-05T12:00:00Z"), Atualizador.FUSO);
+        try (var atualizador = new Atualizador(meses -> BackendIntegracaoTest::particao, repositorio, banco, dezembro2026);
+             var servidor = new ServidorLocal(0, repositorio, atualizador)) {
+            int porta = servidor.iniciar();
+            var opcoesHistoricas = consultar(porta, "/api/opcoes?de=2004&ate=2004&tipoConsulta=3");
+            assertEquals(1, opcoesHistoricas.path("blocos").size());
+            assertEquals(historico, opcoesHistoricas.path("blocos").get(0).asText());
+            assertEquals("OUTROS", opcoesHistoricas.path("tiposRepasse").get(0).asText());
+            assertEquals(102, opcoesHistoricas.path("municipios").size());
+
+            var opcoesAtuais = consultar(porta, "/api/opcoes?ano=2026&tipoConsulta=2");
+            assertEquals(1, opcoesAtuais.path("blocos").size());
+            assertEquals(atual, opcoesAtuais.path("blocos").get(0).asText());
+            assertEquals("MUNICIPAL", opcoesAtuais.path("tiposRepasse").get(0).asText());
+            assertEquals(2, consultar(porta, "/api/opcoes").path("blocos").size());
+            assertEquals(0, consultar(porta, "/api/opcoes?ano=2025").path("blocos").size());
+
+            String filtroHistorico = "?bloco=media+e+alta+complexidade+ambulatorial+e+hospitalar";
+            var linhaHistorica = consultar(porta, "/api/repasses" + filtroHistorico).path("itens").get(0);
+            assertEquals(2004, linhaHistorica.path("ano").asInt());
+            assertEquals("2", linhaHistorica.path("repasse").path("detalhes").path("codigoBloco").asText());
+        }
+    }
+
+    private static Set<String> periodosCobertos(JsonNode cobertura) {
+        return StreamSupport.stream(cobertura.spliterator(), false)
+                .map(periodo -> periodo.path("mes").asInt() + "/" + periodo.path("tipoConsulta").asInt())
+                .collect(Collectors.toSet());
+    }
+
+    private static void criarBancoLegado(Path arquivo) throws SQLException {
+        try (var conexao = DriverManager.getConnection("jdbc:sqlite:" + arquivo.toUri().toASCIIString());
+             var sql = conexao.createStatement()) {
+            sql.execute("""
+                    CREATE TABLE cobertura (
+                        ano INTEGER NOT NULL, mes INTEGER NOT NULL, fonte TEXT NOT NULL,
+                        quantidade INTEGER NOT NULL, atualizada_em TEXT NOT NULL, PRIMARY KEY (ano, mes)
+                    ) STRICT
+                    """);
+            sql.execute("""
+                    CREATE TABLE repasse (
+                        id INTEGER PRIMARY KEY, ano INTEGER NOT NULL, mes INTEGER NOT NULL,
+                        codigo_municipio TEXT NOT NULL, municipio TEXT NOT NULL, municipio_chave TEXT NOT NULL,
+                        bloco TEXT NOT NULL, bloco_chave TEXT NOT NULL, tipo_repasse TEXT NOT NULL,
+                        tipo_chave TEXT NOT NULL, bruto_centavos INTEGER, desconto_centavos INTEGER,
+                        liquido_centavos INTEGER NOT NULL, detalhes TEXT NOT NULL,
+                        FOREIGN KEY (ano, mes) REFERENCES cobertura (ano, mes) ON DELETE CASCADE
+                    ) STRICT
+                    """);
+            sql.execute("CREATE INDEX repasse_periodo ON repasse (ano DESC, mes DESC)");
+            sql.execute("INSERT INTO cobertura VALUES (2020, 1, 'Fonte legada', 1, '2026-12-05T12:00:00Z')");
+            sql.execute("""
+                    INSERT INTO repasse VALUES (1, 2020, 1, '2700102', 'Água Branca', 'AGUA BRANCA',
+                        'Manutenção', 'MANUTENCAO', 'Municipal', 'MUNICIPAL', 100, 0, 100,
+                        '{"numeroOrdemBancaria":"42"}')
+                    """);
+            sql.execute("PRAGMA user_version = 1");
+        }
+    }
+
+    private static Particao particao(YearMonth mes, Repasse... repasses) {
+        return particao(mes, 2, repasses);
+    }
+
+    private static Particao particao(YearMonth mes, int tipoConsulta, Repasse... repasses) {
+        return new Particao(mes.getYear(), mes.getMonthValue(), tipoConsulta, "Fonte de teste", List.of(repasses));
+    }
+
+    private static Repasse repasse(long centavos) {
+        return new Repasse("2700102", "Água Branca", "Manutenção", "Municipal",
+                centavos, 0L, centavos, Map.of());
+    }
+
+    private HttpResponse<String> enviar(int porta, String rota, boolean post) throws Exception {
+        var requisicao = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + porta + rota))
+                .timeout(Duration.ofSeconds(5));
+        if (post) {
+            requisicao.POST(HttpRequest.BodyPublishers.noBody());
+        }
+        return http.send(requisicao.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private JsonNode consultar(int porta, String rota) throws Exception {
+        var resposta = enviar(porta, rota, false);
+        assertEquals(200, resposta.statusCode(), resposta.body());
+        JsonNode corpo = JSON.readTree(resposta.body());
+        assertNotNull(corpo);
+        return corpo;
+    }
+
+    private JsonNode aguardarAtualizacao(int porta, String esperado) throws Exception {
+        long limite = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        do {
+            JsonNode situacao = consultar(porta, "/api/atualizacoes");
+            String estado = situacao.path("estado").asText();
+            if (estado.equals("CONCLUIDA") || estado.equals("FALHOU")) {
+                assertEquals(esperado, estado, situacao::toString);
+                return situacao;
+            }
+            Thread.sleep(25);
+        } while (System.nanoTime() < limite);
+        return fail("Atualização permaneceu sem resultado");
+    }
+}
