@@ -75,6 +75,7 @@ final class ServidorLocal implements AutoCloseable {
             }
             Parametros parametros = parametros(troca.getRequestURI().getRawQuery());
             switch (rota) {
+                case "/", "/index.html" -> responderHtml(troca);
                 case "/api/saude" -> responder(troca, 200, Map.of("estado", "ok"));
                 case "/api/repasses" -> {
                     parametros.validar(FILTROS_PAGINADOS);
@@ -221,6 +222,22 @@ final class ServidorLocal implements AutoCloseable {
         troca.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
         troca.sendResponseHeaders(status, bytes.length);
         troca.getResponseBody().write(bytes);
+    }
+
+    private static void responderHtml(HttpExchange troca) throws IOException {
+        try (var pagina = ServidorLocal.class.getResourceAsStream("/web/index.html")) {
+            if (pagina == null) {
+                responder(troca, 404, Map.of("erro", "Interface não encontrada"));
+                return;
+            }
+            byte[] conteudo = pagina.readAllBytes();
+            troca.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
+            troca.getResponseHeaders().set("Cache-Control", "no-store");
+            troca.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+            troca.getResponseHeaders().set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:");
+            troca.sendResponseHeaders(200, conteudo.length);
+            troca.getResponseBody().write(conteudo);
+        }
     }
 
     @Override

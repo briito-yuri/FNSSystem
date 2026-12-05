@@ -69,7 +69,7 @@ public final class FonteConsultaDetalhada implements FonteRepasses {
     }
 
     public FonteConsultaDetalhada(List<YearMonth> periodos) {
-        this(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(12)).build(), ENDERECO, periodos);
+        this(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build(), ENDERECO, periodos);
     }
 
     public FonteConsultaDetalhada(HttpClient cliente, URI endereco, List<YearMonth> periodos) {
@@ -223,7 +223,7 @@ public final class FonteConsultaDetalhada implements FonteRepasses {
                 .map(campo -> codificar(campo.getKey()) + "=" + codificar(campo.getValue()))
                 .collect(Collectors.joining("&"));
         var pedido = HttpRequest.newBuilder(endereco.resolve(recurso + "?" + consulta))
-                .timeout(Duration.ofSeconds(70))
+                .timeout(Duration.ofSeconds(15))
                 .header("Accept", "application/json")
                 .header("User-Agent", "FNSRepasses/1.0")
                 .GET().build();

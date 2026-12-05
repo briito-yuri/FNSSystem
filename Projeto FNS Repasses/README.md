@@ -54,7 +54,7 @@ curl 'http://127.0.0.1:8765/api/totais?de=2024&ate=2025-07&tipoConsulta=2&tipoCo
 curl -X POST 'http://127.0.0.1:8765/api/atualizacoes?de=2004&ate=2004-01&tipoConsulta=2&tipoConsulta=3'
 ```
 
-A futura interface pode combinar os filtros de período, município, modalidade, repasse e bloco. Os endpoints de totais, resumo e repasses fornecem os dados para a futura tela de indicadores e para os relatórios. [Continuidade do projeto](../Time%20Backend/Continuidade%20do%20Projeto.md)
+A interface local já está disponível em `http://127.0.0.1:8765/` quando a aplicação está em execução. Ela combina os filtros de período, município, modalidade, repasse e bloco, apresenta indicadores e evolução mensal, lista pagamentos com paginação, inicia a atualização do FNS e oferece impressão do relatório. Os agregados anuais do FNS e a série CGU permanecem em telas/rotas separadas dos pagamentos detalhados mensais. [Continuidade do projeto](../Time%20Backend/Continuidade%20do%20Projeto.md)
 
 ## Origem dos dados
 

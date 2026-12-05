@@ -69,6 +69,12 @@ class BackendIntegracaoTest {
              var servidor = new ServidorLocal(0, repositorio, atualizador)) {
             int porta = servidor.iniciar();
 
+            var interfaceLocal = enviar(porta, "/", false);
+            assertEquals(200, interfaceLocal.statusCode());
+            assertTrue(interfaceLocal.headers().firstValue("Content-Type").orElse("").startsWith("text/html"));
+            assertTrue(interfaceLocal.body().contains("Atualizar dados do FNS"));
+            assertTrue(interfaceLocal.body().contains("Imprimir relatório"));
+
             JsonNode opcoes = consultar(porta, "/api/opcoes");
             assertEquals(102, opcoes.path("municipios").size());
             assertEquals("AL", opcoes.path("fundoEstadual").path("codigo").asText());
