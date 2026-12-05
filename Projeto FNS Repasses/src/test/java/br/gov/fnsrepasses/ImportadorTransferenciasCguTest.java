@@ -9,7 +9,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.OutputStreamWriter;
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.http.HttpClient;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -92,6 +95,39 @@ class ImportadorTransferenciasCguTest {
             JsonNode fundo = JSON.readTree(estadual.body());
             assertEquals(1, fundo.path("total").asInt());
             assertEquals("FUNDO ESTADUAL DE SAUDE", fundo.path("itens").get(0).path("favorecidoNome").asText());
+        }
+    }
+
+    @Test
+    void baixaZipMensalDoEndpointEImportaComRetryIdempotente() throws Exception {
+        Path zipOrigem = diretorio.resolve("origem.zip");
+        Path banco = diretorio.resolve("download.sqlite");
+        Path diretorioDownloads = diretorio.resolve("downloads");
+        escreverZip(zipOrigem);
+        byte[] conteudo = Files.readAllBytes(zipOrigem);
+        var servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        servidor.createContext("/transferencias/202507", troca -> {
+            troca.getResponseHeaders().set("Content-Type", "application/x-zip-compressed");
+            troca.sendResponseHeaders(200, conteudo.length);
+            try (var corpo = troca.getResponseBody()) { corpo.write(conteudo); }
+        });
+        servidor.start();
+        try {
+            var repositorio = new SqliteRepositorio(banco);
+            repositorio.inicializar();
+            var base = URI.create("http://127.0.0.1:" + servidor.getAddress().getPort() + "/transferencias/");
+            var importador = new ImportadorTransferenciasCgu(repositorio, HttpClient.newHttpClient(), base);
+            long fonte = importador.baixarEImportar(YearMonth.of(2025, 7), diretorioDownloads);
+            long fonteRepetida = importador.baixarEImportar(YearMonth.of(2025, 7), diretorioDownloads);
+            assertEquals(fonte, fonteRepetida);
+            assertTrue(Files.exists(diretorioDownloads.resolve("202507_Transferencias.zip")));
+            try (var conexao = DriverManager.getConnection("jdbc:sqlite:" + banco);
+                 var consulta = conexao.createStatement();
+                 var rs = consulta.executeQuery("SELECT count(*), sum(valor_centavos) FROM transferencia_cgu_mensal")) {
+                rs.next(); assertEquals(2, rs.getInt(1)); assertEquals(125_456L, rs.getLong(2));
+            }
+        } finally {
+            servidor.stop(0);
         }
     }
 

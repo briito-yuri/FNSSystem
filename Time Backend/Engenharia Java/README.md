@@ -20,6 +20,7 @@ O estado de `GET /api/atualizacoes` acompanha as atualizações da instância da
 
 - A migração v4 acrescenta `fonte_cgu_mensal` e `transferencia_cgu_mensal` sem alterar os contratos das tabelas mensais do FNS ou anuais. O importador lê CSV dentro do ZIP mensal da CGU, filtra AL + UG 257001 (Fundo Nacional de Saúde), registra SHA-256/origem/período e preserva todas as 36 colunas originais em JSON para auditoria.
 - `importar-cgu-mensal --arquivo <zip> --mes AAAA-MM` importa o snapshot. `GET /api/transferencias-cgu?mes=AAAA-MM&municipio=...` consulta essa fonte separada, pagina linhas, totaliza o valor e inclui a procedência.
+- `atualizar-cgu-mensal --de AAAA-MM --ate AAAA-MM` baixa cada ZIP oficial em sequência, com pausa curta, guarda cópia local e importa cada competência. O hash garante idempotência ao repetir uma faixa.
 - O código municipal CGU/SIAFI é guardado como fornecido e não convertido automaticamente para IBGE. A fonte não publica bloco FNS, ordem bancária ou data de pagamento individual; seus valores mensais não entram nos agregados de `/api/repasses`, `/api/resumo` e `/api/totais`.
 - A importação real de julho/2025 passou a partir do SQLite principal, que foi migrado de v1 para v4. O histórico FNS de 136.497 repasses/84 meses permaneceu igual. Uma base anual v3 também migrou para v4 mantendo 2.206 linhas de 2020 e 2.487 de 2025.
 

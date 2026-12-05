@@ -2,7 +2,7 @@
 
 Back-end local em Java para consultar pagamentos do Fundo Nacional de Saúde (FNS) em Alagoas, com os 102 municípios e o Fundo Estadual de Saúde. O aplicativo cria seu banco SQLite incorporado ao JAR.
 
-A versão atual consulta Fundo a Fundo (`2`) e Outros Pagamentos (`3`) pela fonte mensal do FNS e mantém tabelas distintas para os agregados anuais oficiais e para a série mensal alternativa da CGU. O importador CGU e a rota de consulta foram validados com um ZIP oficial de julho de 2025. Esses dados mensais por favorecido/ação não têm ordem bancária nem bloco FNS e não substituem o detalhe da Consulta FNS. A tela da Consulta Detalhada está parada em “Aguarde” e o probe local expirou; os dados já gravados no SQLite continuam consultáveis sem rede. `./mvnw -B -ntp clean verify` passou com 11 testes. [Levantamento técnico](../Time%20Backend/Levantamento%20T%C3%A9cnico.md)
+A versão atual consulta Fundo a Fundo (`2`) e Outros Pagamentos (`3`) pela fonte mensal do FNS e mantém tabelas distintas para os agregados anuais oficiais e para a série mensal alternativa da CGU. O importador CGU, o downloader por faixa e a rota de consulta foram validados com um ZIP oficial de julho de 2025. Esses dados mensais por favorecido/ação não têm ordem bancária nem bloco FNS e não substituem o detalhe da Consulta FNS. A tela da Consulta Detalhada está parada em “Aguarde” e o probe local expirou; os dados já gravados no SQLite continuam consultáveis sem rede. `./mvnw -B -ntp clean verify` passou com 12 testes. [Levantamento técnico](../Time%20Backend/Levantamento%20T%C3%A9cnico.md)
 
 ## Executar
 
@@ -78,8 +78,11 @@ O Portal da Transparência da CGU oferece ZIP por mês em `https://portaldatrans
 
 ```bash
 java -jar target/fns-repasses.jar importar-cgu-mensal --arquivo dados/fontes/alternativas/202507_Transferencias.zip --mes 2025-07
+java -jar target/fns-repasses.jar atualizar-cgu-mensal --de 2025-07 --ate 2025-07
 curl 'http://127.0.0.1:8765/api/transferencias-cgu?mes=2025-07&municipio=AGUA+BRANCA'
 ```
+
+`atualizar-cgu-mensal` baixa o ZIP direto da CGU por competência, guarda o arquivo em `dados/fontes/alternativas/` e importa o recorte AL/UG FNS no SQLite. Para períodos maiores, informe `--de` e `--ate` inclusivos; a execução é sequencial, faz pausa curta entre os meses e pode ser repetida para retomar, pois cada arquivo é deduplicado por hash.
 
 A série CGU tem agregação mensal por favorecido e dimensões orçamentárias. O seu código municipal é SIAFI, mantido separado do IBGE, e sua classificação de transferência/modalidade não é o bloco nem o tipo de consulta da tela FNS. Os dados dessa rota não entram em `/api/repasses`, `/api/resumo` ou `/api/totais`; as consultas da série FNS mantêm a mesma fonte primária e o mesmo fluxo quando o serviço voltar.
 

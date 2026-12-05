@@ -8,11 +8,17 @@ import org.apache.commons.csv.CSVRecord;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.math.BigDecimal;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -26,16 +32,55 @@ import java.util.zip.ZipFile;
 public final class ImportadorTransferenciasCgu {
     private static final Charset CSV_CHARSET = Charset.forName("windows-1252");
     private static final String UG_FNS = "257001";
+    private static final URI URL_DOWNLOADS = URI.create(
+            "https://portaldatransparencia.gov.br/download-de-dados/transferencias/");
     private final SqliteRepositorio repositorio;
+    private final HttpClient http;
+    private final URI urlDownloads;
 
     public ImportadorTransferenciasCgu(SqliteRepositorio repositorio) {
+        this(repositorio, HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL)
+                .connectTimeout(Duration.ofSeconds(20)).build(), URL_DOWNLOADS);
+    }
+
+    public ImportadorTransferenciasCgu(SqliteRepositorio repositorio, HttpClient http, URI urlDownloads) {
         this.repositorio = repositorio;
+        this.http = http;
+        this.urlDownloads = urlDownloads;
+    }
+
+    public long baixarEImportar(YearMonth periodo, Path diretorio) throws IOException, SQLException, InterruptedException {
+        String anoMes = periodo.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMM", Locale.ROOT));
+        Path zip = diretorio.resolve(anoMes + "_Transferencias.zip");
+        Files.createDirectories(diretorio);
+        Path temporario = zip.resolveSibling(zip.getFileName() + ".part");
+        URI uri = urlDownloads.resolve(anoMes);
+        var requisicao = HttpRequest.newBuilder(uri).timeout(Duration.ofMinutes(5))
+                .header("User-Agent", "FNSSystem/1.0 (monthly public data import)").GET().build();
+        HttpResponse<java.io.InputStream> resposta = http.send(requisicao, HttpResponse.BodyHandlers.ofInputStream());
+        try (var corpo = resposta.body()) {
+            if (resposta.statusCode() != 200) {
+                throw new IOException("Download mensal CGU retornou HTTP " + resposta.statusCode() + " para " + uri);
+            }
+            try (var saida = Files.newOutputStream(temporario)) {
+                corpo.transferTo(saida);
+            }
+        } catch (IOException | RuntimeException falha) {
+            Files.deleteIfExists(temporario);
+            throw falha;
+        }
+        try {
+            Files.move(temporario, zip, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+            Files.move(temporario, zip, StandardCopyOption.REPLACE_EXISTING);
+        }
+        return importar(zip, periodo);
     }
 
     public long importar(Path arquivo, YearMonth periodo) throws IOException, SQLException {
         String periodoTexto = periodo.toString();
         String anoMes = periodo.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMM", Locale.ROOT));
-        String url = "https://portaldatransparencia.gov.br/download-de-dados/transferencias/" + anoMes;
+        String url = urlDownloads.resolve(anoMes).toString();
         var registros = new ArrayList<SqliteRepositorio.TransferenciaCguMensal>();
         try (ZipFile zip = new ZipFile(arquivo.toFile(), CSV_CHARSET)) {
             ZipEntry csv = zip.stream().filter(e -> !e.isDirectory() && e.getName().toLowerCase(Locale.ROOT).endsWith(".csv"))

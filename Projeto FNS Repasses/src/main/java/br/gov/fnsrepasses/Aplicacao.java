@@ -38,6 +38,7 @@ public final class Aplicacao {
                       java -jar fns-repasses.jar atualizar [--banco caminho] [--de AAAA|AAAA-MM] [--ate AAAA|AAAA-MM]
                                                           [--tipo-consulta 2|3]
                       java -jar fns-repasses.jar importar-cgu-mensal --arquivo caminho.zip --mes AAAA-MM [--banco caminho]
+                      java -jar fns-repasses.jar atualizar-cgu-mensal --de AAAA-MM --ate AAAA-MM [--banco caminho]
                     Use --intervalo-minutos 0 para iniciar a API com o agendamento desligado.
                     Sem --tipo-consulta, a atualização abrange as duas modalidades.
                     """);
@@ -69,6 +70,18 @@ public final class Aplicacao {
             System.out.println("Fonte mensal CGU importada com identificador " + id);
             return 0;
         }
+        if (comando.equals("atualizar-cgu-mensal")) {
+            Map<String, String> parametros = opcoes(argumentos,
+                    Set.of("--banco", "--de", "--ate", "--diretorio"));
+            Path banco = Path.of(parametros.getOrDefault("--banco", "dados/fns-repasses.sqlite"))
+                    .toAbsolutePath().normalize();
+            Path downloads = Path.of(parametros.getOrDefault("--diretorio", "dados/fontes/alternativas"))
+                    .toAbsolutePath().normalize();
+            var repositorio = new SqliteRepositorio(banco);
+            repositorio.inicializar();
+            atualizarCguMensal(parametros, new ImportadorTransferenciasCgu(repositorio), downloads);
+            return 0;
+        }
         Map<String, String> opcoes = switch (comando) {
             case "servir" -> opcoes(argumentos, Set.of("--banco", "--porta", "--intervalo-minutos"));
             case "atualizar" -> opcoes(argumentos, Set.of("--banco", "--de", "--ate", "--tipo-consulta"));
@@ -88,6 +101,22 @@ public final class Aplicacao {
         String valor = parametros.get(chave);
         if (valor == null || valor.isBlank()) throw new IllegalArgumentException("Informe " + chave);
         return valor;
+    }
+
+    private static void atualizarCguMensal(Map<String, String> parametros,
+                                           ImportadorTransferenciasCgu importador, Path downloads)
+            throws Exception {
+        var de = java.time.YearMonth.parse(obrigatorio(parametros, "--de"));
+        var ate = java.time.YearMonth.parse(obrigatorio(parametros, "--ate"));
+        if (de.isAfter(ate)) throw new IllegalArgumentException("--de deve ser anterior ou igual a --ate");
+        long quantidade = java.time.temporal.ChronoUnit.MONTHS.between(de, ate) + 1;
+        long atual = 0;
+        for (var mes = de; !mes.isAfter(ate); mes = mes.plusMonths(1)) {
+            atual++;
+            long id = importador.baixarEImportar(mes, downloads);
+            System.out.printf("%s: fonte CGU importada (id %d, %d/%d)%n", mes, id, atual, quantidade);
+            if (!mes.equals(ate)) Thread.sleep(500);
+        }
     }
 
     private static int servir(Map<String, String> opcoes, SqliteRepositorio repositorio,

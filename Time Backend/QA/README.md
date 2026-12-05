@@ -35,7 +35,7 @@ O SQLite passou nas verificações `integrity_check` e `foreign_key_check`. A qu
 
 ## Validação da versão ampliada
 
-Em 5 de dezembro de 2026, `./mvnw -B -ntp clean verify` concluiu com `BUILD SUCCESS`: 11 testes, zero falhas, zero erros e zero ignorados. Os testes de importação anual e mensal CGU validam escopo, valores monetários em centavos, metadados de arquivo e período, idempotência e isolamento de cada fonte.
+Em 5 de dezembro de 2026, `./mvnw -B -ntp clean verify` concluiu com `BUILD SUCCESS`: 12 testes, zero falhas, zero erros e zero ignorados. Os testes de importação anual e mensal CGU validam escopo, valores monetários em centavos, metadados de arquivo e período, idempotência, isolamento de cada fonte e descarga HTTP para pasta temporária.
 
 ## Importação anual oficial
 
