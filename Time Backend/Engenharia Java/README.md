@@ -32,7 +32,7 @@ Os dois formatos incluem filtros, totais, fontes e indicação de cobertura. A i
 
 O coletor preserva a multiplicidade dos pagamentos e retira do Fundo Estadual cada ocorrência municipal confirmada na contraparte da mesma cidade. Quando o FNS anuncia mais de uma página, o coletor pede uma página com o total informado e valida a contagem. A competência já gravada permanece disponível se a nova coleta for incompleta. Se uma consulta anual exceder o limite de página única, retome a coleta por mês. [Coletor do FNS](../../Projeto%20FNS%20Repasses/src/main/java/br/gov/fnsrepasses/fonte/FonteConsultaDetalhada.java) · [Commit da correção `39dbfe8`](https://github.com/briito-yuri/FNSSystem/commit/39dbfe8)
 
-Os valores líquidos de Fundo a Fundo em jan/2004 e fev/2004 coincidiram com o total estadual após a recarga na cópia da base. Os totais conferidos foram 978 e 988 lançamentos, respectivamente. O FNS apresenta um grupo de 102 parcelas municipais em uma única linha na consulta estadual nesses recortes. A revisão registra as amostras de outras competências e o andamento da recarga seletiva. [Reconciliação e validação](../Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega)
+Os valores líquidos de Fundo a Fundo em jan/2004 e fev/2004 coincidiram com o total estadual após a recarga na cópia da base. Os totais conferidos foram 978 e 988 lançamentos, respectivamente. O FNS apresenta um grupo de 102 parcelas municipais em uma única linha na consulta estadual nesses recortes. A revisão registra as amostras de outras competências e a recarga seletiva de 33 competências aplicada à base padrão. [Reconciliação e validação](../Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega)
 
 ## Ingestão e API de fontes mensais alternativas
 

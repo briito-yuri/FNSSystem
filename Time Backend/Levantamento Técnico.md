@@ -39,7 +39,7 @@ O FNS muda as classificações de bloco ao longo da série. O coletor conserva o
 
 Na consulta estadual de jan/2004 e fev/2004, o FNS apresenta em uma única linha a soma de 102 parcelas que aparecem separadas nas consultas municipais. A API de origem também devolveu uma ocorrência da parcela de Maceió na consulta do Fundo Estadual. O coletor preserva o detalhamento municipal, identifica a sobreposição e retira a ocorrência correspondente do Fundo Estadual, respeitando a multiplicidade das linhas. [Coletor do FNS](../Projeto%20FNS%20Repasses/src/main/java/br/gov/fnsrepasses/fonte/FonteConsultaDetalhada.java)
 
-Na cópia reimportada, Fundo a Fundo de jan/2004 ficou com 978 lançamentos e R$ 26.485.051,19 líquidos. Fev/2004 ficou com 988 lançamentos e R$ 25.439.365,39 líquidos. Os valores coincidiram com a consulta estadual. A revisão registra a reprodução da paginação instável, as outras amostras e as competências da recarga seletiva. [Evidências da revisão](Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega)
+Na cópia reimportada, Fundo a Fundo de jan/2004 ficou com 978 lançamentos e R$ 26.485.051,19 líquidos. Fev/2004 ficou com 988 lançamentos e R$ 25.439.365,39 líquidos. Os valores coincidiram com a consulta estadual. A recarga seletiva confirmou 33 competências e foi aplicada à base padrão. A revisão registra a paginação instável, as amostras e os períodos reprocessados. [Evidências da revisão](Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega)
 
 ## Infraestrutura e tecnologias
 
