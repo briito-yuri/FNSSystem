@@ -12,6 +12,7 @@ import {
   isAbortError,
 } from '../api.js';
 import { renderCoverageMatrix } from '../charts.js';
+import { downloadPdfReport } from '../reports-pdf.js';
 import {
   EMPTY_DISPLAY,
   escapeHtml,
@@ -364,8 +365,11 @@ export async function renderFontesPdfView(container, ctx) {
                         />`
                       : ''
                   }
-                  <button type="button" class="neo-btn neo-btn--sm ${m.tipo === 'resumido' ? 'neo-btn--gold' : 'neo-btn--navy'}" data-open-pdf-model="${m.tipo}">
-                    Visualizar A4
+                  <button type="button" class="neo-btn neo-btn--sm" data-open-pdf-model="${m.tipo}">
+                    Visualizar
+                  </button>
+                  <button type="button" class="neo-btn neo-btn--sm ${m.tipo === 'resumido' ? 'neo-btn--gold' : 'neo-btn--navy'}" data-download-pdf-model="${m.tipo}">
+                    ↓ Baixar PDF
                   </button>
                 </div>
               </div>
@@ -471,38 +475,63 @@ export async function renderFontesPdfView(container, ctx) {
       }
     });
 
-    // Bind 5 PDF models
+    // Resolve contexto para qualquer um dos 5 modelos de PDF V3
+    const resolvePdfContext = async (tipo) => {
+      if (tipo === 'resumido') {
+        return getLastOverviewSnapshot() || { filtros: getState().filtrosGlobais };
+      }
+      if (tipo === 'detalhado') {
+        return getLastLancamentosSnapshot() || { filtros: getState().filtrosGlobais };
+      }
+      if (tipo === 'comparativo') {
+        return getLastComparativoSnapshot() || { comparativo: getState().comparativo };
+      }
+      if (tipo === 'municipio') {
+        return getLastMunicipioSnapshot() || { codigoMunicipio: getState().municipioDashboard };
+      }
+      if (tipo === 'ficha-ob') {
+        let repasse = ctx.getLastSelectedRepasse();
+        if (!repasse) {
+          const idInput = container.querySelector('#pdf-ob-id-input');
+          const typedId = Number(idInput?.value);
+          if (Number.isInteger(typedId) && typedId > 0) {
+            try {
+              repasse = await getRepassePorId(typedId);
+              ctx.setLastSelectedRepasse(repasse);
+            } catch (err) {
+              ctx.showToast(err.message || 'Registro não encontrado.', 'neg');
+              return null;
+            }
+          } else {
+            ctx.showToast('Selecione um lançamento na aba 03 Lançamentos ou informe o ID para gerar a Ficha da OB.', 'gold');
+            setAbaAtiva('lancamentos');
+            return null;
+          }
+        }
+        return { repasse };
+      }
+      return null;
+    };
+
+    // Bind 5 PDF models (Prévia A4 e Download direto .pdf sem diálogo de impressão)
     container.querySelectorAll('[data-open-pdf-model]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const tipo = btn.dataset.openPdfModel;
-        if (tipo === 'resumido') {
-          ctx.openPdf('resumido', getLastOverviewSnapshot() || { filtros: getState().filtrosGlobais });
-        } else if (tipo === 'detalhado') {
-          ctx.openPdf('detalhado', getLastLancamentosSnapshot() || { filtros: getState().filtrosGlobais });
-        } else if (tipo === 'comparativo') {
-          ctx.openPdf('comparativo', getLastComparativoSnapshot() || { comparativo: getState().comparativo });
-        } else if (tipo === 'municipio') {
-          ctx.openPdf('municipio', getLastMunicipioSnapshot() || { codigoMunicipio: getState().municipioDashboard });
-        } else if (tipo === 'ficha-ob') {
-          let repasse = ctx.getLastSelectedRepasse();
-          if (!repasse) {
-            const idInput = container.querySelector('#pdf-ob-id-input');
-            const typedId = Number(idInput?.value);
-            if (Number.isInteger(typedId) && typedId > 0) {
-              try {
-                repasse = await getRepassePorId(typedId);
-                ctx.setLastSelectedRepasse(repasse);
-              } catch (err) {
-                ctx.showToast(err.message || 'Registro não encontrado.', 'neg');
-                return;
-              }
-            } else {
-              ctx.showToast('Selecione um lançamento na aba 03 Lançamentos ou informe o ID para gerar a Ficha da OB.', 'gold');
-              setAbaAtiva('lancamentos');
-              return;
-            }
-          }
-          ctx.openPdf('ficha-ob', { repasse });
+        const pdfCtx = await resolvePdfContext(tipo);
+        if (pdfCtx) ctx.openPdf(tipo, pdfCtx);
+      });
+    });
+
+    container.querySelectorAll('[data-download-pdf-model]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const tipo = btn.dataset.downloadPdfModel;
+        const pdfCtx = await resolvePdfContext(tipo);
+        if (!pdfCtx) return;
+        try {
+          await downloadPdfReport(tipo, pdfCtx, btn);
+          ctx.showToast('Arquivo PDF baixado com sucesso!', 'pos');
+        } catch (err) {
+          ctx.showToast(err?.message || 'Não foi possível gerar o PDF.', 'neg');
         }
       });
     });

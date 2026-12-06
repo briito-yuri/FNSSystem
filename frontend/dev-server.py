@@ -11,13 +11,19 @@ Usa apenas a biblioteca padrão do Python 3 (sem dependências externas).
 from __future__ import annotations
 
 import argparse
+import base64
+import glob
 import http.server
 import json
 import mimetypes
 import os
 import posixpath
+import re
+import shutil
 import socketserver
+import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -57,6 +63,177 @@ PROXY_RESPONSE_HEADERS = (
 )
 
 
+def _find_chromium_binary() -> str | None:
+    """Localiza Chromium/Chrome/Brave/Edge local para gerar PDF vetorial A4 direto."""
+    env_bin = os.environ.get("FNS_PDF_BROWSER")
+    if env_bin and os.path.isfile(env_bin) and os.access(env_bin, os.X_OK):
+        return env_bin
+
+    candidates: list[str] = []
+    home = Path.home()
+    # Playwright Chromium cache (macOS & Linux)
+    candidates.extend(sorted(glob.glob(str(home / "Library/Caches/ms-playwright/chromium-*/chrome-mac/Chromium.app/Contents/MacOS/Chromium")), reverse=True))
+    candidates.extend(sorted(glob.glob(str(home / "Library/Caches/ms-playwright/chromium-*/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing")), reverse=True))
+    candidates.extend(sorted(glob.glob(str(home / ".cache/ms-playwright/chromium-*/chrome-linux/chrome")), reverse=True))
+    # Navegadores padrão macOS
+    candidates.extend([
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    ])
+    for name in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable"):
+        found = shutil.which(name)
+        if found:
+            candidates.append(found)
+
+    for path in candidates:
+        if path and os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return None
+
+
+def _sanitize_pdf_filename(name: str | None) -> str:
+    base = re.sub(r"[^A-Za-z0-9._-]+", "-", str(name or "fns-relatorio.pdf")).strip("-.")
+    if not base:
+        base = "fns-relatorio.pdf"
+    if not base.lower().endswith(".pdf"):
+        base += ".pdf"
+    return base
+
+
+def _inline_local_css() -> str:
+    """Lê tokens.css, base.css e print.css localmente removendo @import externos para PDF 100% offline."""
+    chunks: list[str] = []
+    for name in ("tokens.css", "base.css", "print.css"):
+        css_path = FRONTEND_DIR / "css" / name
+        if css_path.is_file():
+            txt = css_path.read_text(encoding="utf-8")
+            txt = re.sub(r"@import\s+url\([^)]*https?://[^)]*\)\s*;", "", txt, flags=re.IGNORECASE)
+            chunks.append(txt)
+    return "\n".join(chunks)
+
+
+def _inline_local_logo_srcs(html: str) -> str:
+    """Substitui src='assets/logo/*.svg|png' por data URI inline para renderização 100% offline."""
+    def repl(match: re.Match[str]) -> str:
+        quote = match.group(1)
+        rel = match.group(2)
+        asset = (FRONTEND_DIR / rel).resolve()
+        try:
+            asset.relative_to(FRONTEND_DIR.resolve())
+        except ValueError:
+            return match.group(0)
+        if not asset.is_file():
+            return match.group(0)
+        ext = asset.suffix.lower()
+        mime = "image/svg+xml" if ext == ".svg" else "image/png"
+        b64 = base64.b64encode(asset.read_bytes()).decode("ascii")
+        return f'src={quote}data:{mime};base64,{b64}{quote}'
+
+    return re.sub(r'src=(["\'])(assets/logo/[^"\']+\.(?:svg|png))\1', repl, html)
+
+
+def _build_standalone_pdf_html(fragment_html: str, single_page: bool) -> str:
+    inlined_css = _inline_local_css()
+    inlined_html = _inline_local_logo_srcs(fragment_html)
+
+    page_css = (
+        """
+        @page { size: A4 portrait; margin: 0; }
+        html, body {
+          margin: 0 !important;
+          padding: 0 !important;
+          width: 210mm;
+          height: 297mm;
+          overflow: hidden !important;
+          background: #ffffff !important;
+          print-color-adjust: exact;
+          -webkit-print-color-adjust: exact;
+        }
+        .pdf-sheet {
+          width: 210mm !important;
+          min-height: 297mm !important;
+          max-width: none !important;
+          margin: 0 !important;
+          border: none !important;
+          border-radius: 0 !important;
+          box-shadow: none !important;
+          overflow: hidden !important;
+          box-sizing: border-box !important;
+          page-break-after: auto !important;
+          break-after: auto !important;
+        }
+        """
+        if single_page
+        else """
+        @page { size: A4 portrait; margin: 8mm 8mm; }
+        html, body {
+          margin: 0 !important;
+          padding: 0 !important;
+          background: #ffffff !important;
+          print-color-adjust: exact;
+          -webkit-print-color-adjust: exact;
+        }
+        .pdf-sheet {
+          width: 100% !important;
+          min-height: auto !important;
+          max-width: none !important;
+          margin: 0 !important;
+          border: none !important;
+          border-radius: 0 !important;
+          box-shadow: none !important;
+          overflow: visible !important;
+          box-sizing: border-box !important;
+          page-break-after: auto !important;
+          break-after: auto !important;
+        }
+        thead { display: table-header-group; }
+        tr, .pdf-block, .pdf-section, .pdf-kpi-row, .pdf-summary-box {
+          break-inside: avoid;
+          page-break-inside: avoid;
+        }
+        """
+    )
+
+    fit_script = (
+        """
+        <script>
+          (() => {
+            const sheet = document.querySelector('.pdf-sheet');
+            if (!sheet) return;
+            // A4 em 96dpi = 793.7px x 1122.5px — ajusta proporcionalmente para caber 100% em 1 folha cheia
+            const targetH = 1122;
+            const actualH = sheet.scrollHeight;
+            if (actualH > targetH) {
+              const scale = Math.max(0.62, targetH / actualH);
+              sheet.style.zoom = String(scale);
+              sheet.style.minHeight = Math.floor(targetH / scale) + 'px';
+            }
+          })();
+        </script>
+        """
+        if single_page
+        else ""
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    {inlined_css}
+    {page_css}
+  </style>
+</head>
+<body>
+  {inlined_html}
+  {fit_script}
+</body>
+</html>
+"""
+
+
 class FnsDevRequestHandler(http.server.BaseHTTPRequestHandler):
     api_base_url: str = "http://127.0.0.1:8765"
     static_root: Path = FRONTEND_DIR
@@ -75,19 +252,103 @@ class FnsDevRequestHandler(http.server.BaseHTTPRequestHandler):
             self._serve_static(head_only=True)
 
     def do_POST(self) -> None:
-        if self._is_api_route():
+        path = urllib.parse.urlsplit(self.path).path
+        if path == "/local/gerar-pdf":
+            self._handle_generate_pdf()
+        elif self._is_api_route():
             self._proxy_to_backend("POST")
         else:
-            self._send_json_error(405, "Método POST disponível apenas nas rotas /api/*.")
+            self._send_json_error(405, "Método POST disponível apenas nas rotas /api/* e /local/gerar-pdf.")
 
     def do_OPTIONS(self) -> None:
         if self._is_api_route():
             self._proxy_to_backend("OPTIONS")
         else:
             self.send_response(204)
-            self.send_header("Allow", "GET, HEAD, OPTIONS")
+            self.send_header("Allow", "GET, HEAD, POST, OPTIONS")
             self.send_header("Content-Length", "0")
             self.end_headers()
+
+    def _handle_generate_pdf(self) -> None:
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            self._send_json_error(400, "Content-Length inválido.")
+            return
+        if length <= 0 or length > 20 * 1024 * 1024:
+            self._send_json_error(400, "Payload do relatório inválido ou muito grande.")
+            return
+
+        raw = self.rfile.read(length)
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except Exception:
+            self._send_json_error(400, "JSON inválido em /local/gerar-pdf.")
+            return
+
+        html_fragment = data.get("html")
+        if not isinstance(html_fragment, str) or not html_fragment.strip():
+            self._send_json_error(400, "Campo 'html' obrigatório.")
+            return
+
+        filename = _sanitize_pdf_filename(data.get("filename"))
+        single_page = bool(data.get("singlePage", True))
+
+        browser_bin = _find_chromium_binary()
+        if not browser_bin:
+            self._send_json_error(
+                501,
+                "Nenhum navegador Chromium/Chrome local encontrado para gerar PDF direto.",
+            )
+            return
+
+        full_html = _build_standalone_pdf_html(html_fragment, single_page)
+
+        try:
+            with tempfile.TemporaryDirectory(prefix="fns-pdf-") as tmpdir:
+                html_path = Path(tmpdir) / "relatorio.html"
+                pdf_path = Path(tmpdir) / "relatorio.pdf"
+                html_path.write_text(full_html, encoding="utf-8")
+
+                cmd = [
+                    browser_bin,
+                    "--headless=new",
+                    "--disable-gpu",
+                    "--no-pdf-header-footer",
+                    f"--print-to-pdf={pdf_path}",
+                    html_path.as_uri(),
+                ]
+                proc = subprocess.run(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    timeout=45,
+                    check=False,
+                )
+                if proc.returncode != 0 or not pdf_path.is_file():
+                    err_txt = (proc.stderr or b"").decode("utf-8", errors="ignore")[-400:]
+                    self._send_json_error(500, f"Falha ao renderizar PDF A4: {err_txt or 'erro interno'}")
+                    return
+
+                pdf_bytes = pdf_path.read_bytes()
+        except subprocess.TimeoutExpired:
+            self._send_json_error(504, "Tempo excedido ao gerar o arquivo PDF.")
+            return
+        except Exception as exc:
+            self._send_json_error(500, f"Erro ao gerar PDF: {exc}")
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Type", "application/pdf")
+        self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        self.send_header("Content-Length", str(len(pdf_bytes)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            self.wfile.write(pdf_bytes)
+            self.wfile.flush()
+        except BrokenPipeError:
+            pass
 
     def _is_api_route(self) -> bool:
         path = urllib.parse.urlsplit(self.path).path

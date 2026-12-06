@@ -100,6 +100,7 @@ const MODEL_META = Object.freeze({
 let activeAbortController = null;
 let activeEscHandler = null;
 let lastPreviewContext = null;
+let lastRenderedReport = null;
 
 function intCentavos(value) {
   const n = Number(value);
@@ -162,13 +163,82 @@ function ensurePreviewModal() {
   return backdrop;
 }
 
+function buildPdfFilename(tipo, subtitle = '') {
+  const slug = String(subtitle || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  const prefix = {
+    resumido: 'fns-relatorio-resumido',
+    detalhado: 'fns-relatorio-detalhado',
+    comparativo: 'fns-comparativo',
+    municipio: 'fns-municipio',
+    'ficha-ob': 'fns-ficha-ob',
+  }[tipo] || 'fns-relatorio';
+  return slug ? `${prefix}-${slug}.pdf` : `${prefix}.pdf`;
+}
+
+async function downloadRenderedPdf({ html, tipo, filename, buttonEl = null }) {
+  if (!html) return;
+  const originalLabel = buttonEl ? buttonEl.textContent : '';
+  if (buttonEl) {
+    buttonEl.disabled = true;
+    buttonEl.textContent = 'Gerando PDF...';
+  }
+
+  try {
+    const resp = await fetch('/local/gerar-pdf', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        html,
+        filename: filename || buildPdfFilename(tipo),
+        singlePage: tipo !== 'detalhado',
+      }),
+    });
+
+    if (!resp.ok) {
+      if (resp.status === 404 || resp.status === 405 || resp.status === 501) {
+        triggerNativePrint();
+        return;
+      }
+      let msg = `Falha ao gerar PDF (HTTP ${resp.status}).`;
+      try {
+        const errJson = await resp.json();
+        if (errJson?.erro) msg = errJson.erro;
+      } catch {
+        // ignora parse
+      }
+      throw new Error(msg);
+    }
+
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename || buildPdfFilename(tipo);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } finally {
+    if (buttonEl) {
+      buttonEl.disabled = false;
+      buttonEl.textContent = originalLabel;
+    }
+  }
+}
+
 function renderModalShell(backdrop, { title, subtitle = '', ready = false, bodyHtml = '' }) {
   backdrop.innerHTML = `
     <div class="neo-modal" style="max-width: 920px;">
       <div class="alagoas-tricolor-bar"></div>
       <div class="neo-modal__header">
         <div class="neo-modal__title-wrap">
-          <div class="neo-modal__kicker">Prévia de Impressão · Formato A4</div>
+          <div class="neo-modal__kicker">Relatório Oficial · Formato A4</div>
           <div class="neo-modal__title" id="pdf-preview-modal-title">${escapeHtml(title)}</div>
           ${subtitle ? `<div style="font-size:12px; color:#DCEAF7;">${escapeHtml(subtitle)}</div>` : ''}
         </div>
@@ -176,9 +246,16 @@ function renderModalShell(backdrop, { title, subtitle = '', ready = false, bodyH
           <button
             type="button"
             class="neo-btn neo-btn--gold"
+            data-pdf-download-btn
+            ${ready ? '' : 'disabled'}
+          >↓ Baixar PDF</button>
+          <button
+            type="button"
+            class="neo-btn neo-btn--sm"
             data-pdf-print-btn
             ${ready ? '' : 'disabled'}
-          >⎙ Imprimir / Salvar PDF</button>
+            title="Abrir diálogo de impressão do navegador"
+          >⎙ Imprimir</button>
           <button
             type="button"
             class="neo-modal__close"
@@ -195,6 +272,16 @@ function renderModalShell(backdrop, { title, subtitle = '', ready = false, bodyH
 
   backdrop.querySelector('[data-pdf-close-btn]')?.addEventListener('click', () => {
     closePdfReportPreview();
+  });
+
+  const downloadBtn = backdrop.querySelector('[data-pdf-download-btn]');
+  downloadBtn?.addEventListener('click', async () => {
+    if (!lastRenderedReport) return;
+    try {
+      await downloadRenderedPdf({ ...lastRenderedReport, buttonEl: downloadBtn });
+    } catch (err) {
+      alert(err?.message || 'Não foi possível baixar o PDF.');
+    }
   });
 
   backdrop.querySelector('[data-pdf-print-btn]')?.addEventListener('click', () => {
@@ -1584,6 +1671,11 @@ export async function openPdfReportPreview(tipo, context = {}) {
 
     if (signal.aborted) return;
 
+    lastRenderedReport = {
+      tipo,
+      html: result.html,
+      filename: buildPdfFilename(tipo, result.subtitle),
+    };
     printRoot.innerHTML = result.html;
     renderModalShell(backdrop, {
       title: meta.modalTitle,
@@ -1616,6 +1708,49 @@ export async function openPdfReportPreview(tipo, context = {}) {
         openPdfReportPreview(lastPreviewContext.tipo, lastPreviewContext.context);
       }
     });
+  }
+}
+
+/**
+ * Gera e baixa diretamente o arquivo .pdf A4 (sem abrir diálogo de impressão).
+ * @param {'resumido' | 'detalhado' | 'comparativo' | 'municipio' | 'ficha-ob'} tipo
+ * @param {object} [context={}]
+ * @param {HTMLButtonElement} [buttonEl=null]
+ */
+export async function downloadPdfReport(tipo, context = {}, buttonEl = null) {
+  if (!TIPOS_RELATORIO_PDF.includes(tipo)) return;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const originalLabel = buttonEl ? buttonEl.textContent : '';
+  if (buttonEl) {
+    buttonEl.disabled = true;
+    buttonEl.textContent = 'Gerando PDF...';
+  }
+
+  try {
+    let result;
+    if (tipo === 'resumido') {
+      result = await generatePdfResumido(context, signal);
+    } else if (tipo === 'detalhado') {
+      result = await generatePdfDetalhado(context, signal);
+    } else if (tipo === 'comparativo') {
+      result = await generatePdfComparativo(context, signal);
+    } else if (tipo === 'municipio') {
+      result = await generatePdfMunicipio(context, signal);
+    } else if (tipo === 'ficha-ob') {
+      result = await generatePdfFichaOb(context, signal);
+    }
+    if (!result?.html) return;
+
+    const printRoot = ensurePrintRoot();
+    printRoot.innerHTML = result.html;
+    const filename = buildPdfFilename(tipo, result.subtitle);
+    await downloadRenderedPdf({ html: result.html, tipo, filename });
+  } finally {
+    if (buttonEl) {
+      buttonEl.disabled = false;
+      buttonEl.textContent = originalLabel;
+    }
   }
 }
 
