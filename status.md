@@ -2,14 +2,14 @@
 
 O FNS Repasses permite consultar, em um painel local, os pagamentos registrados pelo Fundo Nacional de Saúde para os 102 municípios de Alagoas e o Fundo Estadual de Saúde. O painel consulta os dados já armazenados sem internet. A atualização depende da conexão com o FNS.
 
-**Posição de 5 de dezembro de 2026.** O painel tem detalhe por lançamento e relatórios resumido e detalhado, com a indicação de cobertura nas duas prévias. A revisão de Fundo a Fundo explicou o agrupamento feito pelo FNS, corrigiu a coleta e aplicou 33 competências reconferidas ao banco local. A base mensal cobre janeiro de 2004 a dezembro de 2026 nas duas modalidades. [Continuidade do projeto](Time%20Backend/Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega) · [Passagem para a próxima sessão](Time%20Backend/Passagem%20do%20Projeto.md)
+**Posição de 5 de dezembro de 2026.** O painel tem navegação direta dos indicadores e dos grupos de evolução para a lista de pagamentos, detalhe por lançamento e relatórios resumido e detalhado, com indicação de cobertura nas duas prévias. A revisão de Fundo a Fundo explicou o agrupamento feito pelo FNS, corrigiu a coleta e aplicou 33 competências reconferidas ao banco local. A base mensal cobre janeiro de 2004 a dezembro de 2026 nas duas modalidades. [Continuidade do projeto](Time%20Backend/Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega) · [Passagem para a próxima sessão](Time%20Backend/Passagem%20do%20Projeto.md)
 
 ## O que está disponível
 
 | Recurso | Situação | O que o usuário pode fazer |
 | --- | --- | --- |
 | Pesquisa | Disponível | Consultar todos de Alagoas, um município ou o Fundo Estadual. Combinar período, modalidade, bloco e tipo de repasse. |
-| Indicadores e evolução mensal | Disponível | Conferir quantidade de pagamentos, valor bruto, descontos e valor líquido do recorte, com evolução por mês e classificação. |
+| Indicadores e evolução mensal | Disponível | Conferir quantidade de pagamentos, valor bruto, descontos e valor líquido do recorte, com evolução por mês e classificação. Selecionar um indicador ou grupo abre diretamente os lançamentos correspondentes preservando os filtros ativos. |
 | Lista de pagamentos | Disponível | Navegar pelas páginas e consultar a ordem bancária quando informada pelo FNS. |
 | Abertura de um pagamento | Disponível | Abrir os campos de um lançamento na lista, como beneficiário, ordem bancária, ação e competência, conforme os dados disponíveis. |
 | Cobertura por recorte | Disponível | Identificar competências gravadas e ausentes por modalidade no painel e no relatório. Um mês gravado com zero pagamentos consta como coberto. |
@@ -93,9 +93,9 @@ curl 'http://127.0.0.1:8765/api/totais?de=2004-01&ate=2004-01&tipoConsulta=2'
 
 | Verificação | Resultado |
 | --- | --- |
-| Build completo desta rodada | 23 testes aprovados, zero falhas, erros ou testes ignorados. |
-| API em execução sobre uma cópia da base | Cobertura com lacuna, mês com zero, totais, agrupamento e páginas conferidos. |
-| Painel no Chromium com o JAR | Detalhe por teclado, oito grupos no resumo e 1.002 pagamentos no relatório detalhado. A impressão ficou bloqueada após falha simulada em uma página. A nova tentativa gerou o PDF. |
+| Build completo desta rodada | 24 testes aprovados, zero falhas, erros ou testes ignorados. |
+| API em execução sobre uma cópia da base | Cobertura com lacuna, mês com zero, totais, agrupamento, páginas e navegação por grupo conferidos. |
+| Painel no Chromium com o JAR | Navegação de indicadores e grupos de evolução validada em Alagoas (`dez/2003–jan/2004`, 1.002 lançamentos), Fundo Estadual (`AL`, `jan–fev/2004`, 75 lançamentos) e Maceió com filtros combinados (`jul/2025`, 67 lançamentos), além de paginação, detalhe por teclado, resumo, relatório detalhado e PDF. |
 
 O trabalho usa a branch `feat/backend-fns`. Dados locais, arquivos baixados, caches e artefatos do build ficam fora do Git. [Histórico no GitHub](https://github.com/briito-yuri/FNSSystem/tree/feat/backend-fns)
 
@@ -103,7 +103,6 @@ O trabalho usa a branch `feat/backend-fns`. Dados locais, arquivos baixados, cac
 
 | Item | Ação |
 | --- | --- |
-| Navegação dos indicadores para lançamentos | Abertura direta do recorte ao selecionar um total ou grupo permanece prevista. |
 | Cobertura parcial da CGU | Informar os períodos disponíveis quando a fonte for citada ou consultada. |
 | Exportação CSV | Etapa posterior. |
 | Comparação entre períodos ou municípios | Etapa posterior. |

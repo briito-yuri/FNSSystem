@@ -198,6 +198,15 @@ O painel abre os campos armazenados de cada lançamento a partir da lista. A pr�
 
 `./mvnw -B -ntp clean verify` passou com 23 testes. A validação no Chromium com o JAR e a cópia do SQLite conferiu abertura e foco do detalhe, os oito grupos do resumo, as 1.002 linhas do relatório detalhado de dez/2003 a jan/2004, a indicação de dez/2003 ausente e dez/2004 processado com zero em Outros Pagamentos. Uma falha injetada na segunda página bloqueou a impressão até a nova tentativa, que completou o relatório e gerou um PDF em memória.
 
+#### Navegação dos indicadores e grupos de evolução para lançamentos
+
+Na retomada seguinte (`8701b5a`), os quatro indicadores (`Lançamentos`, `Valor bruto`, `Descontos` e `Valor líquido`) e as linhas da tabela **Evolução por mês, bloco e modalidade** passaram a abrir diretamente a lista de pagamentos com os filtros correspondentes:
+
+- Selecionar um grupo de evolução filtra a lista de pagamentos para aquela competência (`de`/`ate`), modalidade, bloco e tipo de repasse, preservando o município ou Fundo Estadual (`AL`) do recorte consultado, exibe uma barra de escopo com botão **Mostrar todos do recorte**, move o foco para o título de pagamentos e mantém a paginação (`Carregar mais`) e o modal de detalhe restritos ao grupo ativo.
+- Selecionar qualquer indicador restaura a lista de pagamentos para o recorte completo consultado, limpa o destaque de grupo e move o foco para a lista. Requisições anteriores da lista são canceladas via `AbortController` ao trocar de seleção.
+- `./mvnw -B -ntp clean verify` passou com **24 testes**, zero falhas, erros ou ignorados, incluindo teste de integração cobrindo a navegação por grupo em Alagoas, Fundo Estadual (`AL`) e município específico (`2700102`), inclusive com `Sem bloco informado pelo FNS`.
+- A validação no Chromium com o JAR e uma cópia íntegra da base padrão (`PRAGMA integrity_check = ok`, `foreign_key_check` vazio) confirmou: `dez/2003–jan/2004` em Alagoas (1.002 lançamentos, 8 grupos, grupo Outros Pagamentos com 24 lançamentos, grupo de 104 lançamentos com `Carregar mais` e detalhe por teclado, retorno via indicador `Valor líquido`, relatório resumido, detalhado de 1.002 linhas e PDF válido), Fundo Estadual `AL` em `jan–fev/2004` (75 lançamentos, seleção direta na linha preservando `AL` e retorno via `Valor bruto`), Maceió (`2704302`) em `jul/2025` com filtros combinados de 2 modalidades, 2 blocos e 2 tipos de repasse (67 lançamentos, grupo `Sem bloco informado pelo FNS` com 22 lançamentos e retorno por **Mostrar todos do recorte**) e `dez/2004` em Outros Pagamentos (mês coberto com zero lançamentos).
+
 Exportação CSV e comparação entre períodos ou municípios ficam para etapa posterior. A série complementar da CGU segue com cobertura parcial. Os papéis e os demais critérios de conferência estão nas fichas de [Engenharia Java](Engenharia%20Java/README.md), [Engenharia de Dados](Engenharia%20de%20Dados/README.md), [DevOps](DevOps/README.md) e [QA](QA/README.md).
 
 ## Desafios que merecem acompanhamento

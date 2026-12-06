@@ -66,7 +66,7 @@ curl 'http://127.0.0.1:8765/api/totais?de=2024&ate=2025-07&tipoConsulta=2&tipoCo
 curl -X POST 'http://127.0.0.1:8765/api/atualizacoes?de=2004&ate=2004-01&tipoConsulta=2&tipoConsulta=3'
 ```
 
-A interface local abre em `http://127.0.0.1:8765/` quando a aplicação está em execução. Ela permite escolher todos de Alagoas, um município ou o Fundo Estadual e combinar essa seleção com filtros de período, modalidade, tipo de repasse e bloco. Cada pagamento da lista abre os campos armazenados, incluindo a ordem bancária quando disponível.
+A interface local abre em `http://127.0.0.1:8765/` quando a aplicação está em execução. Ela permite escolher todos de Alagoas, um município ou o Fundo Estadual e combinar essa seleção com filtros de período, modalidade, tipo de repasse e bloco. Selecionar um indicador ou um grupo da tabela de evolução abre diretamente a lista de pagamentos correspondente preservando os filtros ativos, com opção de voltar ao recorte completo. Cada pagamento da lista abre os campos armazenados, incluindo a ordem bancária quando disponível.
 
 Use **Preparar relatório** depois de aplicar os filtros. O formato **Resumido** agrupa o recorte. O formato **Detalhado** reúne todas as páginas de lançamentos do recorte. As duas prévias indicam os meses ausentes e os meses consultados com zero pagamentos. Use **Imprimir relatório** após o carregamento para imprimir ou salvar em PDF pelo navegador. A cobertura usa o mês e a modalidade de origem, independentemente de o município ou o bloco selecionado ter pagamentos naquela competência. [Continuidade do projeto](../Time%20Backend/Continuidade%20do%20Projeto.md)
 
@@ -107,4 +107,4 @@ mkdir -p target/tmp
 ./mvnw -B -ntp -Djava.io.tmpdir=target/tmp test
 ```
 
-A suíte atual tem 23 testes. `./mvnw -B -ntp clean verify` passou com as regressões da coleta e da API de cobertura. Os fluxos de detalhe, relatório e impressão também foram verificados no Chromium com o JAR e uma cópia da base. [Evidências de validação](../Time%20Backend/Continuidade%20do%20Projeto.md#detalhes-de-pagamento-e-relat%C3%B3rios)
+A suíte atual tem 24 testes. `./mvnw -B -ntp clean verify` passou com as regressões da coleta, da API de cobertura e da navegação por grupos do resumo. Os fluxos de navegação de indicadores/grupos, detalhe, relatório e impressão também foram verificados no Chromium com o JAR e uma cópia da base. [Evidências de validação](../Time%20Backend/Continuidade%20do%20Projeto.md#detalhes-de-pagamento-e-relat%C3%B3rios)
