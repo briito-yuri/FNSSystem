@@ -1,0 +1,9 @@
+{
+  "resumo": "Painel offline de repasses do FNS em Alagoas com mapa dos 102 municípios, filtros e 6 PDFs A4.",
+  "resumo_pt": "Painel offline de repasses do FNS em Alagoas com mapa dos 102 municípios, filtros e 6 PDFs A4.",
+  "resumo_en": "Offline dashboard for federal health transfers in Alagoas with a 102-city IBGE map and 6 A4 PDFs.",
+  "resumo_de": "Offline-Dashboard für FNS-Gesundheitsmittel in Alagoas mit 102-Gemeinden-Karte und 6 A4-PDFs.",
+  "resumo_fr": "Tableau de bord hors ligne des transferts FNS en Alagoas avec carte des 102 communes et 6 PDF A4.",
+  "stack": ["Java 17", "SQLite", "HTML/CSS", "JS"],
+  "badge": "FULLSTACK"
+}
