@@ -8,11 +8,13 @@ import br.gov.fnsrepasses.modelo.TipoConsulta;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
+import java.util.stream.Collectors;
 
 public final class Aplicacao {
     private Aplicacao() {
@@ -35,11 +37,14 @@ public final class Aplicacao {
             System.out.println("""
                     Uso:
                       java -jar fns-repasses.jar servir [--banco caminho] [--porta 8765] [--intervalo-minutos 1440]
+                                                        [--origem-permitida http://localhost:5173[,...]]
                       java -jar fns-repasses.jar atualizar [--banco caminho] [--de AAAA|AAAA-MM] [--ate AAAA|AAAA-MM]
                                                           [--tipo-consulta 2|3]
+                      java -jar fns-repasses.jar importar-anual --arquivo caminho.csv|xlsx --ano AAAA [--banco caminho]
                       java -jar fns-repasses.jar importar-cgu-mensal --arquivo caminho.zip --mes AAAA-MM [--banco caminho]
                       java -jar fns-repasses.jar atualizar-cgu-mensal --de AAAA-MM --ate AAAA-MM [--banco caminho]
                     Use --intervalo-minutos 0 para iniciar a API com o agendamento desligado.
+                    Use --origem-permitida para liberar CORS a um front-end local (localhost ou 127.0.0.1).
                     Sem --tipo-consulta, a atualização abrange as duas modalidades.
                     """);
             return 0;
@@ -83,7 +88,7 @@ public final class Aplicacao {
             return 0;
         }
         Map<String, String> opcoes = switch (comando) {
-            case "servir" -> opcoes(argumentos, Set.of("--banco", "--porta", "--intervalo-minutos"));
+            case "servir" -> opcoes(argumentos, Set.of("--banco", "--porta", "--intervalo-minutos", "--origem-permitida"));
             case "atualizar" -> opcoes(argumentos, Set.of("--banco", "--de", "--ate", "--tipo-consulta"));
             default -> throw new IllegalArgumentException("Comando desconhecido. Consulte --ajuda");
         };
@@ -126,7 +131,13 @@ public final class Aplicacao {
         if (porta < 0 || porta > 65535 || minutos < 0 || minutos > Integer.MAX_VALUE) {
             throw new IllegalArgumentException("Porta ou intervalo de atualização fora do intervalo permitido");
         }
-        try (var servidor = new ServidorLocal(porta, repositorio, atualizador)) {
+        Set<String> origensPermitidas = opcoes.containsKey("--origem-permitida")
+                ? Arrays.stream(opcoes.get("--origem-permitida").split(","))
+                        .map(String::strip)
+                        .filter(s -> !s.isEmpty())
+                        .collect(Collectors.toUnmodifiableSet())
+                : Set.of();
+        try (var servidor = new ServidorLocal(porta, repositorio, atualizador, origensPermitidas)) {
             int portaLocal = servidor.iniciar();
             System.out.println("API FNS Repasses em http://127.0.0.1:" + portaLocal + "/api/saude");
             atualizador.agendar(Duration.ofMinutes(minutos));

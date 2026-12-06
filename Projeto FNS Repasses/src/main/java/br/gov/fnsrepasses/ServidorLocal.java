@@ -8,7 +8,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
+import java.io.BufferedWriter;
 import java.io.IOException;
+import java.io.OutputStreamWriter;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -19,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -26,25 +31,45 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 
 final class ServidorLocal implements AutoCloseable {
     private static final Logger LOG = Logger.getLogger(ServidorLocal.class.getName());
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Pattern ORIGEM_LOCAL =
+            Pattern.compile("^http://(localhost|127\\.0\\.0\\.1)(:[0-9]{1,5})?$");
     private static final Set<String> CAMPOS_REPETIVEIS = Set.of("tipoConsulta", "bloco", "tipoRepasse");
     private static final Set<String> FILTROS =
-            Set.of("ano", "mes", "de", "ate", "municipio", "tipoConsulta", "bloco", "tipoRepasse");
+            Set.of("ano", "mes", "de", "ate", "municipio", "tipoConsulta", "bloco", "tipoRepasse", "busca");
+    private static final Set<String> FILTROS_EXPORTACAO =
+            Set.of("ano", "mes", "de", "ate", "municipio", "tipoConsulta", "bloco", "tipoRepasse", "busca",
+                    "ordenarPor", "direcao");
     private static final Set<String> FILTROS_PAGINADOS =
-            Set.of("ano", "mes", "de", "ate", "municipio", "tipoConsulta", "bloco", "tipoRepasse", "limite", "deslocamento");
+            Set.of("ano", "mes", "de", "ate", "municipio", "tipoConsulta", "bloco", "tipoRepasse", "busca",
+                    "ordenarPor", "direcao", "limite", "deslocamento");
+    private static final Set<String> FILTROS_COMPARACAO =
+            Set.of("ano", "mes", "de", "ate", "municipio", "tipoConsulta", "bloco", "tipoRepasse", "busca",
+                    "anoA", "mesA", "deA", "ateA", "municipioA",
+                    "anoB", "mesB", "deB", "ateB", "municipioB");
+    private static final Set<String> CHAVES_LADO =
+            Set.of("anoA", "mesA", "deA", "ateA", "municipioA", "anoB", "mesB", "deB", "ateB", "municipioB");
 
     private final HttpServer servidor;
     private final ExecutorService executor = Executors.newFixedThreadPool(4);
     private final SqliteRepositorio repositorio;
     private final Atualizador atualizador;
     private final Set<String> hosts;
+    private final Set<String> origensPermitidas;
 
     ServidorLocal(int porta, SqliteRepositorio repositorio, Atualizador atualizador) throws IOException {
+        this(porta, repositorio, atualizador, Set.of());
+    }
+
+    ServidorLocal(int porta, SqliteRepositorio repositorio, Atualizador atualizador,
+                  Set<String> origensPermitidas) throws IOException {
         this.repositorio = repositorio;
         this.atualizador = atualizador;
+        this.origensPermitidas = validarOrigens(origensPermitidas);
         servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", porta), 32);
         int portaLocal = servidor.getAddress().getPort();
         hosts = portaLocal == 80
@@ -52,6 +77,23 @@ final class ServidorLocal implements AutoCloseable {
                 : Set.of("127.0.0.1:" + portaLocal, "localhost:" + portaLocal);
         servidor.setExecutor(executor);
         servidor.createContext("/", this::atender);
+    }
+
+    private static Set<String> validarOrigens(Set<String> origens) {
+        if (origens == null || origens.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> normalizadas = new HashSet<>();
+        for (String origem : origens) {
+            String limpa = origem == null ? "" : origem.strip();
+            if (!ORIGEM_LOCAL.matcher(limpa).matches()) {
+                throw new IllegalArgumentException(
+                        "Origem permitida inválida (use apenas http://localhost[:porta] ou http://127.0.0.1[:porta]): "
+                                + limpa);
+            }
+            normalizadas.add(semPortaHttpPadrao(limpa));
+        }
+        return Set.copyOf(normalizadas);
     }
 
     int iniciar() {
@@ -63,19 +105,50 @@ final class ServidorLocal implements AutoCloseable {
         try {
             String host = troca.getRequestHeaders().getFirst("Host");
             String origem = troca.getRequestHeaders().getFirst("Origin");
+            boolean mesmaOrigem = origem != null && host != null
+                    && semPortaHttpPadrao(origem).equals("http://" + semPortaHttpPadrao(host));
+            boolean origemAutorizada = origem != null && origensPermitidas.contains(semPortaHttpPadrao(origem));
             if (host == null || !hosts.contains(host)
-                    || (origem != null && !semPortaHttpPadrao(origem).equals("http://" + semPortaHttpPadrao(host)))) {
+                    || (origem != null && !mesmaOrigem && !origemAutorizada)) {
                 responder(troca, 403, Map.of("erro", "Acesso disponível pela origem local da API"));
                 return;
             }
+            if (origemAutorizada) {
+                troca.getResponseHeaders().set("Access-Control-Allow-Origin", origem);
+                troca.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+                troca.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type");
+                troca.getResponseHeaders().set("Access-Control-Expose-Headers", "Content-Disposition, Location");
+                troca.getResponseHeaders().set("Vary", "Origin");
+            }
             String rota = troca.getRequestURI().getPath();
             String metodo = troca.getRequestMethod();
+            if (metodo.equals("OPTIONS")) {
+                troca.getResponseHeaders().set("Cache-Control", "no-store");
+                troca.sendResponseHeaders(204, -1);
+                return;
+            }
             if (!metodo.equals("GET") && !(rota.equals("/api/atualizacoes") && metodo.equals("POST"))) {
                 troca.getResponseHeaders().set("Allow", rota.equals("/api/atualizacoes") ? "GET, POST" : "GET");
                 responder(troca, 405, Map.of("erro", "Método indisponível nesta rota"));
                 return;
             }
             Parametros parametros = parametros(troca.getRequestURI().getRawQuery());
+            if (rota.startsWith("/api/repasses/") && !rota.equals("/api/repasses/exportar.csv")) {
+                parametros.validar(Set.of());
+                String idTexto = rota.substring("/api/repasses/".length());
+                if (idTexto.isEmpty() || idTexto.contains("/")) {
+                    responder(troca, 404, Map.of("erro", "Rota desconhecida"));
+                    return;
+                }
+                long id = Long.parseLong(idTexto);
+                var encontrado = repositorio.buscarPorId(id);
+                if (encontrado.isEmpty()) {
+                    responder(troca, 404, Map.of("erro", "Lançamento não encontrado"));
+                } else {
+                    responder(troca, 200, encontrado.get());
+                }
+                return;
+            }
             switch (rota) {
                 case "/", "/index.html" -> responderHtml(troca);
                 case "/api/saude" -> responder(troca, 200, Map.of("estado", "ok"));
@@ -86,20 +159,42 @@ final class ServidorLocal implements AutoCloseable {
                     if (limite < 1 || limite > 500 || deslocamento < 0) {
                         throw new IllegalArgumentException("Use limite de 1 a 500 e deslocamento a partir de zero");
                     }
-                    responder(troca, 200, repositorio.consultar(filtro(parametros), limite, deslocamento));
+                    responder(troca, 200, repositorio.consultar(
+                            filtro(parametros), limite, deslocamento,
+                            parametros.unico("ordenarPor", null), parametros.unico("direcao", null)));
+                }
+                case "/api/repasses/exportar.csv" -> {
+                    parametros.validar(FILTROS_EXPORTACAO);
+                    responderCsv(troca, filtro(parametros),
+                            parametros.unico("ordenarPor", null), parametros.unico("direcao", null));
                 }
                 case "/api/resumo" -> {
                     parametros.validar(FILTROS);
                     responder(troca, 200, repositorio.resumir(filtro(parametros)));
                 }
+                case "/api/resumo/municipios" -> {
+                    parametros.validar(FILTROS);
+                    responder(troca, 200, repositorio.resumirPorMunicipio(filtro(parametros)));
+                }
                 case "/api/totais" -> {
                     parametros.validar(FILTROS);
                     responder(troca, 200, repositorio.totalizar(filtro(parametros)));
                 }
-                case "/api/cobertura" -> responder(troca, 200, repositorio.cobertura());
+                case "/api/comparacao" -> {
+                    parametros.validar(FILTROS_COMPARACAO);
+                    responder(troca, 200, comparar(parametros));
+                }
+                case "/api/cobertura" -> {
+                    parametros.validar(Set.of());
+                    responder(troca, 200, repositorio.cobertura());
+                }
                 case "/api/cobertura/recorte" -> {
                     parametros.validar(FILTROS);
                     responder(troca, 200, coberturaRecorte(filtro(parametros)));
+                }
+                case "/api/fontes" -> {
+                    parametros.validar(Set.of());
+                    responder(troca, 200, repositorio.inventarioFontes());
                 }
                 case "/api/repasses-anuais" -> {
                     parametros.validar(Set.of("ano", "municipio", "bloco"));
@@ -214,15 +309,145 @@ final class ServidorLocal implements AutoCloseable {
     }
 
     private FiltroConsulta filtro(Parametros parametros) {
-        String municipio = parametros.unico("municipio", null);
+        return filtroComSufixo(parametros, "");
+    }
+
+    private FiltroConsulta filtroComSufixo(Parametros parametros, String sufixo) {
+        String municipio = parametros.unico("municipio" + sufixo, parametros.unico("municipio", null));
         if (municipio != null) {
             municipio = MunicipiosAlagoas.procurar(municipio)
                     .map(MunicipiosAlagoas.Municipio::codigo).orElse(municipio);
         }
-        return new FiltroConsulta(parametros.inteiro("ano"), parametros.inteiro("mes"),
-                Intervalo.inicio(parametros.unico("de", null)),
-                Intervalo.fim(parametros.unico("ate", null), atualizador.mesAtual()), municipio,
-                parametros.tiposConsulta(), parametros.lista("bloco"), parametros.lista("tipoRepasse"));
+        boolean periodoProprio = !sufixo.isEmpty()
+                && (parametros.valores().containsKey("ano" + sufixo)
+                    || parametros.valores().containsKey("mes" + sufixo)
+                    || parametros.valores().containsKey("de" + sufixo)
+                    || parametros.valores().containsKey("ate" + sufixo));
+        String sufixoPeriodo = periodoProprio ? sufixo : "";
+        Integer ano = parametros.inteiro("ano" + sufixoPeriodo);
+        Integer mes = parametros.inteiro("mes" + sufixoPeriodo);
+        String deTexto = parametros.unico("de" + sufixoPeriodo, null);
+        String ateTexto = parametros.unico("ate" + sufixoPeriodo, null);
+        return new FiltroConsulta(ano, mes,
+                Intervalo.inicio(deTexto),
+                Intervalo.fim(ateTexto, atualizador.mesAtual()), municipio,
+                parametros.tiposConsulta(), parametros.lista("bloco"), parametros.lista("tipoRepasse"),
+                parametros.unico("busca", null));
+    }
+
+    private Comparacao comparar(Parametros parametros) throws SQLException {
+        boolean informouLado = parametros.valores().keySet().stream().anyMatch(CHAVES_LADO::contains);
+        if (!informouLado) {
+            throw new IllegalArgumentException(
+                    "Informe ao menos um filtro de comparação para o lado A ou B (ex.: deA/ateA e deB/ateB, ou municipioA e municipioB)");
+        }
+        FiltroConsulta filtroA = filtroComSufixo(parametros, "A");
+        FiltroConsulta filtroB = filtroComSufixo(parametros, "B");
+        LadoComparacao ladoA = new LadoComparacao(
+                repositorio.totalizar(filtroA),
+                coberturaRecorte(filtroA),
+                repositorio.resumir(filtroA));
+        LadoComparacao ladoB = new LadoComparacao(
+                repositorio.totalizar(filtroB),
+                coberturaRecorte(filtroB),
+                repositorio.resumir(filtroB));
+        long diffQuantidade = ladoB.totais().quantidade() - ladoA.totais().quantidade();
+        Long diffBruto = ladoA.totais().brutoCentavos() != null && ladoB.totais().brutoCentavos() != null
+                ? ladoB.totais().brutoCentavos() - ladoA.totais().brutoCentavos() : null;
+        Long diffDesconto = ladoA.totais().descontoCentavos() != null && ladoB.totais().descontoCentavos() != null
+                ? ladoB.totais().descontoCentavos() - ladoA.totais().descontoCentavos() : null;
+        long diffLiquido = ladoB.totais().liquidoCentavos() - ladoA.totais().liquidoCentavos();
+        BigDecimal variacaoLiquido = ladoA.totais().liquidoCentavos() == 0
+                ? null
+                : BigDecimal.valueOf(diffLiquido)
+                        .multiply(BigDecimal.valueOf(100))
+                        .divide(BigDecimal.valueOf(ladoA.totais().liquidoCentavos()), 2, RoundingMode.HALF_UP);
+        return new Comparacao(ladoA, ladoB,
+                new DiferencaComparacao(diffQuantidade, diffBruto, diffDesconto, diffLiquido, variacaoLiquido));
+    }
+
+    private void responderCsv(HttpExchange troca, FiltroConsulta filtro,
+                              String ordenarPor, String direcao) throws IOException, SQLException {
+        SqliteRepositorio.validarOrdenacao(ordenarPor, direcao);
+        troca.getResponseHeaders().set("Content-Type", "text/csv; charset=utf-8");
+        troca.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"fns-repasses.csv\"");
+        troca.getResponseHeaders().set("Cache-Control", "no-store");
+        troca.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+        troca.sendResponseHeaders(200, 0);
+        try (var escritor = new BufferedWriter(new OutputStreamWriter(troca.getResponseBody(), StandardCharsets.UTF_8))) {
+            escritor.write('\uFEFF');
+            escritor.write("id,ano,mes,tipo_consulta,modalidade,codigo_municipio,municipio,bloco,tipo_repasse,"
+                    + "entidade,documento_entidade,esfera_administrativa,numero_ordem_bancaria,data_ordem_bancaria,"
+                    + "acao,componente,competencia_parcela,processo,"
+                    + "valor_bruto_reais,valor_desconto_reais,valor_liquido_reais,"
+                    + "bruto_centavos,desconto_centavos,liquido_centavos\r\n");
+            repositorio.exportarRepasses(filtro, ordenarPor, direcao, linha -> {
+                var r = linha.repasse();
+                var d = r.detalhes();
+                String modalidade = TipoConsulta.deId(linha.tipoConsulta()).nome();
+                String[] campos = {
+                        String.valueOf(linha.id()),
+                        String.valueOf(linha.ano()),
+                        String.valueOf(linha.mes()),
+                        String.valueOf(linha.tipoConsulta()),
+                        modalidade,
+                        r.codigoMunicipio(),
+                        r.municipio(),
+                        r.bloco(),
+                        r.tipoRepasse(),
+                        d.getOrDefault("entidade", ""),
+                        d.getOrDefault("cnpjOuCpfEntidade", ""),
+                        d.getOrDefault("esferaAdministrativa", ""),
+                        d.getOrDefault("numeroOrdemBancaria", ""),
+                        d.getOrDefault("dataOrdemBancaria", ""),
+                        d.getOrDefault("acao", ""),
+                        d.getOrDefault("componente", ""),
+                        d.getOrDefault("competenciaParcela", ""),
+                        d.getOrDefault("processo", ""),
+                        centavosParaReais(r.brutoCentavos()),
+                        centavosParaReais(r.descontoCentavos()),
+                        centavosParaReais(r.liquidoCentavos()),
+                        r.brutoCentavos() == null ? "" : String.valueOf(r.brutoCentavos()),
+                        r.descontoCentavos() == null ? "" : String.valueOf(r.descontoCentavos()),
+                        String.valueOf(r.liquidoCentavos())
+                };
+                for (int i = 0; i < campos.length; i++) {
+                    if (i > 0) {
+                        escritor.write(',');
+                    }
+                    boolean numerico = i <= 3 || i >= 18;
+                    escritor.write(escaparCsv(campos[i], numerico));
+                }
+                escritor.write("\r\n");
+            });
+            escritor.flush();
+        }
+    }
+
+    private static String centavosParaReais(Long centavos) {
+        if (centavos == null) {
+            return "";
+        }
+        return BigDecimal.valueOf(centavos, 2).toPlainString();
+    }
+
+    private static String escaparCsv(String valor, boolean numerico) {
+        if (valor == null || valor.isEmpty()) {
+            return "";
+        }
+        String texto = valor;
+        if (!numerico) {
+            char primeiro = texto.charAt(0);
+            if (primeiro == '=' || primeiro == '+' || primeiro == '-' || primeiro == '@'
+                    || primeiro == '\t' || primeiro == '\r') {
+                texto = "'" + texto;
+            }
+        }
+        if (texto.indexOf(',') >= 0 || texto.indexOf('"') >= 0
+                || texto.indexOf('\n') >= 0 || texto.indexOf('\r') >= 0) {
+            return "\"" + texto.replace("\"", "\"\"") + "\"";
+        }
+        return texto;
     }
 
     private static Parametros parametros(String consulta) {
@@ -251,6 +476,14 @@ final class ServidorLocal implements AutoCloseable {
 
     private record CoberturaRecorte(String de, String ate, List<Competencia> faltantes,
                                    List<SqliteRepositorio.Cobertura> cobertos) {}
+
+    private record LadoComparacao(SqliteRepositorio.Totais totais, CoberturaRecorte cobertura,
+                                  List<SqliteRepositorio.Resumo> resumo) {}
+
+    private record DiferencaComparacao(long quantidade, Long brutoCentavos, Long descontoCentavos,
+                                       long liquidoCentavos, BigDecimal variacaoPercentualLiquido) {}
+
+    private record Comparacao(LadoComparacao ladoA, LadoComparacao ladoB, DiferencaComparacao diferenca) {}
 
     private record Parametros(Map<String, List<String>> valores) {
         void validar(Set<String> permitidos) {

@@ -442,6 +442,117 @@ class BackendIntegracaoTest {
         }
     }
 
+    @Test
+    void consultaPorIdBuscaOrdenacaoResumoPorMunicipioExportaCsvComparaEListaFontes() throws Exception {
+        var aguaBranca = new Repasse("2700102", "Água Branca", "Manutenção", "Municipal",
+                120_00L, 20_00L, 100_00L, Map.of("entidade", "FMS Água Branca", "numeroOrdemBancaria", "805483"));
+        var maceioFormula = new Repasse("2704302", "Maceió", "Estruturação", "Municipal",
+                300_00L, 0L, 300_00L, Map.of("entidade", "=SOMA(A1:A2), Unidade", "numeroOrdemBancaria", "900100"));
+        var estadual = new Repasse("AL", "Fundo Estadual de Saúde de Alagoas", "Manutenção", "Estadual",
+                550_00L, 50_00L, 500_00L, Map.of("entidade", "FES Alagoas", "numeroOrdemBancaria", "700200"));
+        repositorio.substituir(List.of(
+                particao(JANEIRO, 2, aguaBranca, estadual),
+                particao(FEVEREIRO, 2, maceioFormula)
+        ));
+        try (var atualizador = new Atualizador(meses -> BackendIntegracaoTest::particao, repositorio, banco, RELOGIO);
+             var servidor = new ServidorLocal(0, repositorio, atualizador)) {
+            int porta = servidor.iniciar();
+
+            // Ordenação por valor líquido crescente e busca por ID
+            JsonNode ordenado = consultar(porta, "/api/repasses?ordenarPor=liquido&direcao=asc");
+            assertEquals(3, ordenado.path("total").asInt());
+            long primeiroId = ordenado.path("itens").get(0).path("id").asLong();
+            assertTrue(primeiroId > 0);
+            assertEquals(100_00L, ordenado.path("itens").get(0).path("repasse").path("liquidoCentavos").asLong());
+            assertEquals(500_00L, ordenado.path("itens").get(2).path("repasse").path("liquidoCentavos").asLong());
+
+            JsonNode porId = consultar(porta, "/api/repasses/" + primeiroId);
+            assertEquals(primeiroId, porId.path("id").asLong());
+            assertEquals("805483", porId.path("repasse").path("detalhes").path("numeroOrdemBancaria").asText());
+            assertEquals(404, enviar(porta, "/api/repasses/999999", false).statusCode());
+            assertEquals(400, enviar(porta, "/api/repasses/abc", false).statusCode());
+            assertEquals(400, enviar(porta, "/api/repasses?ordenarPor=invalido", false).statusCode());
+
+            // Busca textual coerente entre /api/repasses e /api/totais
+            JsonNode busca = consultar(porta, "/api/repasses?busca=805483");
+            assertEquals(1, busca.path("total").asInt());
+            assertEquals(100_00L, consultar(porta, "/api/totais?busca=805483").path("liquidoCentavos").asLong());
+
+            // Resumo por município ordenado por líquido decrescente
+            JsonNode municipios = consultar(porta, "/api/resumo/municipios");
+            assertEquals(3, municipios.size());
+            assertEquals("AL", municipios.get(0).path("codigoMunicipio").asText());
+            assertEquals(500_00L, municipios.get(0).path("liquidoCentavos").asLong());
+            assertEquals("2704302", municipios.get(1).path("codigoMunicipio").asText());
+            assertEquals("2700102", municipios.get(2).path("codigoMunicipio").asText());
+
+            // Exportação CSV com BOM UTF-8, valores e neutralização de fórmula
+            var csvResposta = enviar(porta, "/api/repasses/exportar.csv?ordenarPor=liquido&direcao=asc", false);
+            assertEquals(200, csvResposta.statusCode());
+            assertTrue(csvResposta.headers().firstValue("Content-Type").orElse("").startsWith("text/csv"));
+            assertTrue(csvResposta.headers().firstValue("Content-Disposition").orElse("").contains("fns-repasses.csv"));
+            String csv = csvResposta.body();
+            assertTrue(csv.startsWith("\uFEFFid,ano,mes,tipo_consulta,modalidade,"));
+            assertTrue(csv.contains("100.00"));
+            assertTrue(csv.contains("\"'=SOMA(A1:A2), Unidade\""));
+
+            // Comparação entre períodos (jan/2020 vs fev/2020)
+            JsonNode compPeriodos = consultar(porta, "/api/comparacao?deA=2020-01&ateA=2020-01&deB=2020-02&ateB=2020-02&tipoConsulta=2");
+            assertEquals(600_00L, compPeriodos.path("ladoA").path("totais").path("liquidoCentavos").asLong());
+            assertEquals(300_00L, compPeriodos.path("ladoB").path("totais").path("liquidoCentavos").asLong());
+            assertEquals(-300_00L, compPeriodos.path("diferenca").path("liquidoCentavos").asLong());
+            assertEquals(-50.0, compPeriodos.path("diferenca").path("variacaoPercentualLiquido").asDouble(), 0.001);
+
+            // Comparação entre municípios no mesmo período (Água Branca vs Fundo Estadual)
+            JsonNode compMun = consultar(porta, "/api/comparacao?de=2020-01&ate=2020-01&municipioA=2700102&municipioB=AL");
+            assertEquals(100_00L, compMun.path("ladoA").path("totais").path("liquidoCentavos").asLong());
+            assertEquals(500_00L, compMun.path("ladoB").path("totais").path("liquidoCentavos").asLong());
+            assertEquals(400.0, compMun.path("diferenca").path("variacaoPercentualLiquido").asDouble(), 0.001);
+            assertEquals(400, enviar(porta, "/api/comparacao?de=2020-01", false).statusCode());
+
+            // Inventário de fontes
+            JsonNode fontes = consultar(porta, "/api/fontes");
+            assertEquals(2, fontes.path("fnsMensal").path("competencias").asInt());
+            assertEquals(3, fontes.path("fnsMensal").path("quantidadeRepasses").asInt());
+            assertEquals("2020-01", fontes.path("fnsMensal").path("modalidades").get(0).path("de").asText());
+            assertEquals("2020-02", fontes.path("fnsMensal").path("modalidades").get(0).path("ate").asText());
+            assertTrue(fontes.path("cguMensal").path("aviso").asText().contains("Cobertura parcial"));
+        }
+    }
+
+    @Test
+    void permiteCorsApenasParaOrigensLocaisConfiguradasERejeitaOrigensExternas() throws Exception {
+        try (var atualizador = new Atualizador(meses -> BackendIntegracaoTest::particao, repositorio, banco, RELOGIO)) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> new ServidorLocal(0, repositorio, atualizador, Set.of("https://externo.example")));
+            try (var servidor = new ServidorLocal(0, repositorio, atualizador, Set.of("http://localhost:5173"))) {
+                int porta = servidor.iniciar();
+
+                var preflight = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + porta + "/api/saude"))
+                        .method("OPTIONS", HttpRequest.BodyPublishers.noBody())
+                        .header("Origin", "http://localhost:5173")
+                        .build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(204, preflight.statusCode());
+                assertEquals("http://localhost:5173",
+                        preflight.headers().firstValue("Access-Control-Allow-Origin").orElse(""));
+
+                var getPermitido = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + porta + "/api/saude"))
+                        .GET()
+                        .header("Origin", "http://localhost:5173")
+                        .build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, getPermitido.statusCode());
+                assertEquals("http://localhost:5173",
+                        getPermitido.headers().firstValue("Access-Control-Allow-Origin").orElse(""));
+
+                var getExterno = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + porta + "/api/saude"))
+                        .GET()
+                        .header("Origin", "https://externo.example")
+                        .build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(403, getExterno.statusCode());
+            }
+        }
+    }
+
     private static Set<String> periodosCobertos(JsonNode cobertura) {
         return StreamSupport.stream(cobertura.spliterator(), false)
                 .map(periodo -> periodo.path("mes").asInt() + "/" + periodo.path("tipoConsulta").asInt())

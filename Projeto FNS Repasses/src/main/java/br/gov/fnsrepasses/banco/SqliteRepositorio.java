@@ -2,6 +2,7 @@ package br.gov.fnsrepasses.banco;
 
 import br.gov.fnsrepasses.modelo.Particao;
 import br.gov.fnsrepasses.modelo.Repasse;
+import br.gov.fnsrepasses.modelo.TipoConsulta;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -308,10 +310,15 @@ public final class SqliteRepositorio {
     }
 
     public Pagina consultar(FiltroConsulta filtro, int limite, long deslocamento) throws SQLException {
+        return consultar(filtro, limite, deslocamento, null, null);
+    }
+
+    public Pagina consultar(FiltroConsulta filtro, int limite, long deslocamento,
+                            String ordenarPor, String direcao) throws SQLException {
         if (limite <= 0 || deslocamento < 0) {
             throw new IllegalArgumentException("O limite deve ser positivo e o deslocamento não pode ser negativo.");
         }
-
+        String ordem = ordenacao(ordenarPor, direcao);
         Condicoes condicoes = condicoes(filtro);
         try (Connection conexao = conectar()) {
             conexao.setAutoCommit(false);
@@ -327,10 +334,10 @@ public final class SqliteRepositorio {
             List<LinhaRepasse> itens = new ArrayList<>();
             if (deslocamento < total) {
                 String sql = """
-                        SELECT ano, mes, tipo_consulta, codigo_municipio, municipio, bloco, tipo_repasse,
+                        SELECT id, ano, mes, tipo_consulta, codigo_municipio, municipio, bloco, tipo_repasse,
                                bruto_centavos, desconto_centavos, liquido_centavos, detalhes
                         FROM repasse
-                        """ + condicoes.sql() + " ORDER BY ano DESC, mes DESC, tipo_consulta, id LIMIT ? OFFSET ?";
+                        """ + condicoes.sql() + " ORDER BY " + ordem + " LIMIT ? OFFSET ?";
                 try (PreparedStatement consulta = conexao.prepareStatement(sql)) {
                     int indiceLimite = condicoes.aplicar(consulta);
                     consulta.setInt(indiceLimite, limite);
@@ -344,6 +351,142 @@ public final class SqliteRepositorio {
             }
             conexao.commit();
             return new Pagina(List.copyOf(itens), total, limite, deslocamento);
+        }
+    }
+
+    public Optional<LinhaRepasse> buscarPorId(long id) throws SQLException {
+        if (id <= 0) {
+            throw new IllegalArgumentException("O identificador do lançamento deve ser positivo.");
+        }
+        String sql = """
+                SELECT id, ano, mes, tipo_consulta, codigo_municipio, municipio, bloco, tipo_repasse,
+                       bruto_centavos, desconto_centavos, liquido_centavos, detalhes
+                FROM repasse WHERE id = ?
+                """;
+        try (Connection conexao = conectar(); PreparedStatement consulta = conexao.prepareStatement(sql)) {
+            consulta.setLong(1, id);
+            try (ResultSet resultado = consulta.executeQuery()) {
+                return resultado.next() ? Optional.of(lerRepasse(resultado)) : Optional.empty();
+            }
+        }
+    }
+
+    @FunctionalInterface
+    public interface ConsumidorRepasse {
+        void aceitar(LinhaRepasse linha) throws IOException;
+    }
+
+    public long exportarRepasses(FiltroConsulta filtro, String ordenarPor, String direcao,
+                                 ConsumidorRepasse consumidor) throws SQLException, IOException {
+        String ordem = ordenacao(ordenarPor, direcao);
+        Condicoes condicoes = condicoes(filtro);
+        String sql = """
+                SELECT id, ano, mes, tipo_consulta, codigo_municipio, municipio, bloco, tipo_repasse,
+                       bruto_centavos, desconto_centavos, liquido_centavos, detalhes
+                FROM repasse
+                """ + condicoes.sql() + " ORDER BY " + ordem;
+        long total = 0;
+        try (Connection conexao = conectar(); PreparedStatement consulta = conexao.prepareStatement(sql)) {
+            condicoes.aplicar(consulta);
+            try (ResultSet resultado = consulta.executeQuery()) {
+                while (resultado.next()) {
+                    consumidor.aceitar(lerRepasse(resultado));
+                    total++;
+                }
+            }
+        }
+        return total;
+    }
+
+    public List<ResumoMunicipio> resumirPorMunicipio(FiltroConsulta filtro) throws SQLException {
+        Condicoes condicoes = condicoes(filtro);
+        String sql = """
+                SELECT min(codigo_municipio) AS codigo_municipio, min(municipio) AS municipio,
+                """ + CALCULAR_TOTAIS + " FROM repasse" + condicoes.sql()
+                + " GROUP BY municipio_chave"
+                + " ORDER BY liquido_centavos DESC, municipio_chave ASC";
+        List<ResumoMunicipio> itens = new ArrayList<>();
+        try (Connection conexao = conectar(); PreparedStatement consulta = conexao.prepareStatement(sql)) {
+            condicoes.aplicar(consulta);
+            try (ResultSet resultado = consulta.executeQuery()) {
+                while (resultado.next()) {
+                    itens.add(new ResumoMunicipio(resultado.getString("codigo_municipio"),
+                            resultado.getString("municipio"),
+                            resultado.getLong("quantidade"), lerCentavosOpcionais(resultado, "bruto_centavos"),
+                            lerCentavosOpcionais(resultado, "desconto_centavos"), resultado.getLong("liquido_centavos")));
+                }
+            }
+        }
+        return List.copyOf(itens);
+    }
+
+    public InventarioFontes inventarioFontes() throws SQLException {
+        try (Connection conexao = conectar()) {
+            conexao.setAutoCommit(false);
+            List<ResumoFonteMensal> modalidades = new ArrayList<>();
+            long competenciasTotais = 0;
+            long repassesTotais = 0;
+            String sqlMensal = """
+                    SELECT tipo_consulta,
+                           count(*) AS competencias,
+                           min(printf('%04d-%02d', ano, mes)) AS de,
+                           max(printf('%04d-%02d', ano, mes)) AS ate,
+                           coalesce(sum(quantidade), 0) AS repasses,
+                           max(atualizada_em) AS ultima_atualizacao
+                    FROM cobertura
+                    GROUP BY tipo_consulta
+                    ORDER BY tipo_consulta
+                    """;
+            try (Statement st = conexao.createStatement(); ResultSet r = st.executeQuery(sqlMensal)) {
+                while (r.next()) {
+                    int tipo = r.getInt("tipo_consulta");
+                    long comp = r.getLong("competencias");
+                    long qtd = r.getLong("repasses");
+                    competenciasTotais += comp;
+                    repassesTotais += qtd;
+                    modalidades.add(new ResumoFonteMensal(tipo, TipoConsulta.deId(tipo).nome(),
+                            r.getString("de"), r.getString("ate"), comp, qtd, r.getString("ultima_atualizacao")));
+                }
+            }
+
+            List<FonteAnualResumo> anuais = new ArrayList<>();
+            String sqlAnual = """
+                    SELECT fonte_id, nome_fonte, periodo_referencia, nome_arquivo, sha256,
+                           importada_em, quantidade_alagoas
+                    FROM fonte_anual
+                    ORDER BY periodo_referencia, fonte_id
+                    """;
+            try (Statement st = conexao.createStatement(); ResultSet r = st.executeQuery(sqlAnual)) {
+                while (r.next()) {
+                    anuais.add(new FonteAnualResumo(r.getLong("fonte_id"), r.getString("nome_fonte"),
+                            r.getInt("periodo_referencia"), r.getString("nome_arquivo"), r.getString("sha256"),
+                            r.getString("importada_em"), r.getLong("quantidade_alagoas")));
+                }
+            }
+
+            List<FonteCguResumo> cgu = new ArrayList<>();
+            String sqlCgu = """
+                    SELECT fonte_id, periodo_referencia, nome_arquivo, url_fonte, sha256,
+                           importada_em, quantidade_alagoas_fns
+                    FROM fonte_cgu_mensal
+                    ORDER BY periodo_referencia, fonte_id
+                    """;
+            try (Statement st = conexao.createStatement(); ResultSet r = st.executeQuery(sqlCgu)) {
+                while (r.next()) {
+                    cgu.add(new FonteCguResumo(r.getLong("fonte_id"), r.getString("periodo_referencia"),
+                            r.getString("nome_arquivo"), r.getString("url_fonte"), r.getString("sha256"),
+                            r.getString("importada_em"), r.getLong("quantidade_alagoas_fns")));
+                }
+            }
+
+            conexao.commit();
+            return new InventarioFontes(
+                    new FnsMensalInventario(competenciasTotais, repassesTotais, List.copyOf(modalidades)),
+                    List.copyOf(anuais),
+                    new CguInventario(
+                            "Cobertura parcial: série complementar separada, não somar com os totais mensais do FNS.",
+                            List.copyOf(cgu))
+            );
         }
     }
 
@@ -771,7 +914,7 @@ public final class SqliteRepositorio {
                     resultado.getString("bloco"), resultado.getString("tipo_repasse"),
                     lerCentavosOpcionais(resultado, "bruto_centavos"), lerCentavosOpcionais(resultado, "desconto_centavos"),
                     resultado.getLong("liquido_centavos"), JSON.readValue(resultado.getString("detalhes"), TIPO_DETALHES));
-            return new LinhaRepasse(resultado.getInt("ano"), resultado.getInt("mes"),
+            return new LinhaRepasse(resultado.getLong("id"), resultado.getInt("ano"), resultado.getInt("mes"),
                     resultado.getInt("tipo_consulta"), repasse);
         } catch (JsonProcessingException falha) {
             throw new SQLException("Não foi possível ler os detalhes de um repasse.", falha);
@@ -832,7 +975,55 @@ public final class SqliteRepositorio {
         correspondencias(termos, parametros, "tipo_consulta", filtro.tiposConsulta());
         correspondencias(termos, parametros, "bloco_chave", chaves(filtro.blocos()));
         correspondencias(termos, parametros, "tipo_chave", chaves(filtro.tiposRepasse()));
+        if (filtro.busca() != null) {
+            String termoOriginal = filtro.busca();
+            String termoMinusculo = termoOriginal.toLowerCase(Locale.ROOT);
+            String termoChave = chave(termoOriginal);
+            if (termoChave != null) {
+                termos.add("(instr(lower(detalhes), ?) > 0 OR instr(detalhes, ?) > 0 OR instr(municipio_chave, ?) > 0 OR instr(bloco_chave, ?) > 0 OR instr(tipo_chave, ?) > 0)");
+                parametros.add(termoMinusculo);
+                parametros.add(termoOriginal);
+                parametros.add(termoChave);
+                parametros.add(termoChave);
+                parametros.add(termoChave);
+            } else {
+                termos.add("(instr(lower(detalhes), ?) > 0 OR instr(detalhes, ?) > 0)");
+                parametros.add(termoMinusculo);
+                parametros.add(termoOriginal);
+            }
+        }
         return new Condicoes(termos.isEmpty() ? "" : " WHERE " + String.join(" AND ", termos), parametros);
+    }
+
+    public static void validarOrdenacao(String ordenarPor, String direcao) {
+        ordenacao(ordenarPor, direcao);
+    }
+
+    private static String ordenacao(String ordenarPor, String direcao) {
+        String campo = ordenarPor == null ? "periodo" : ordenarPor.strip().toLowerCase(Locale.ROOT);
+        String dir;
+        if (direcao == null) {
+            dir = switch (campo) {
+                case "municipio", "bloco", "modalidade" -> "ASC";
+                default -> "DESC";
+            };
+        } else {
+            dir = switch (direcao.strip().toLowerCase(Locale.ROOT)) {
+                case "asc" -> "ASC";
+                case "desc" -> "DESC";
+                default -> throw new IllegalArgumentException("Direção de ordenação inválida. Use asc ou desc.");
+            };
+        }
+        return switch (campo) {
+            case "periodo" -> "ano " + dir + ", mes " + dir + ", tipo_consulta ASC, id ASC";
+            case "liquido" -> "liquido_centavos " + dir + ", id ASC";
+            case "bruto" -> "coalesce(bruto_centavos, -1) " + dir + ", id ASC";
+            case "municipio" -> "municipio_chave " + dir + ", ano DESC, mes DESC, id ASC";
+            case "bloco" -> "bloco_chave " + dir + ", ano DESC, mes DESC, id ASC";
+            case "modalidade" -> "tipo_consulta " + dir + ", ano DESC, mes DESC, id ASC";
+            default -> throw new IllegalArgumentException(
+                    "Campo de ordenação inválido. Use periodo, liquido, bruto, municipio, bloco ou modalidade.");
+        };
     }
 
     private static void igualdade(List<String> termos, List<Object> parametros, String coluna, Object valor) {
@@ -875,14 +1066,34 @@ public final class SqliteRepositorio {
 
     public record Pagina(List<LinhaRepasse> itens, long total, int limite, long deslocamento) {}
 
-    public record LinhaRepasse(int ano, int mes, int tipoConsulta, Repasse repasse) {}
+    public record LinhaRepasse(long id, int ano, int mes, int tipoConsulta, Repasse repasse) {}
 
     public record Resumo(int ano, int mes, int tipoConsulta, String bloco, String tipoRepasse, long quantidade,
                          Long brutoCentavos, Long descontoCentavos, long liquidoCentavos) {}
 
+    public record ResumoMunicipio(String codigoMunicipio, String municipio, long quantidade,
+                                  Long brutoCentavos, Long descontoCentavos, long liquidoCentavos) {}
+
     public record Totais(long quantidade, Long brutoCentavos, Long descontoCentavos, long liquidoCentavos) {}
 
     public record Cobertura(int ano, int mes, int tipoConsulta, String fonte, long quantidade, String atualizadaEm) {}
+
+    public record ResumoFonteMensal(int tipoConsulta, String nome, String de, String ate, long competencias,
+                                    long quantidadeRepasses, String ultimaAtualizacao) {}
+
+    public record FnsMensalInventario(long competencias, long quantidadeRepasses,
+                                      List<ResumoFonteMensal> modalidades) {}
+
+    public record FonteAnualResumo(long fonteId, String nomeFonte, int anoReferencia, String nomeArquivo,
+                                   String sha256, String importadaEm, long quantidadeAlagoas) {}
+
+    public record FonteCguResumo(long fonteId, String periodoReferencia, String nomeArquivo, String urlFonte,
+                                 String sha256, String importadaEm, long quantidadeAlagoasFns) {}
+
+    public record CguInventario(String aviso, List<FonteCguResumo> periodos) {}
+
+    public record InventarioFontes(FnsMensalInventario fnsMensal, List<FonteAnualResumo> fnsAnual,
+                                   CguInventario cguMensal) {}
 
     public record Opcoes(List<Municipio> municipios, List<String> blocos, List<String> tiposRepasse) {}
 
