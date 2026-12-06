@@ -11,7 +11,31 @@ Este documento consolida **tudo o que o back-end Java + SQLite entrega pronto** 
 
 ## 1. Como subir o back-end para desenvolver o Front-End
 
-A partir da raiz do repositório (note o espaço no final do nome da pasta local `'/Users/brito/Desktop/FNSSystem '`):
+### Forma mais rápida — Inicializador pronto (`iniciar-backend.command`)
+
+Na raiz do repositório (note o espaço no final do nome da pasta local `'/Users/brito/Desktop/FNSSystem '`), dê **duplo clique** em [iniciar-backend.command](iniciar-backend.command) no Finder (macOS) ou execute pelo terminal:
+
+```bash
+cd '/Users/brito/Desktop/FNSSystem '
+./iniciar-backend.command
+```
+
+O inicializador verifica o JAR (compilando automaticamente se necessário), confere se a porta está livre e sobe a API instantaneamente com:
+- **Porta padrão:** `8765` (`http://127.0.0.1:8765/api/saude`);
+- **Atualização automática do FNS:** desligada por padrão (`--intervalo-minutos 0`) para subida instantânea em desenvolvimento;
+- **CORS local já liberado** para `localhost` e `127.0.0.1` nas portas `5173`, `3000`, `4173` e `8080`.
+
+Para personalizar por parâmetro ou variável de ambiente:
+```bash
+# Ativar atualização automática a cada 24h (1440 min):
+./iniciar-backend.command --com-atualizacao
+
+# Ou definir intervalo, porta, banco ou origens CORS:
+./iniciar-backend.command --porta 8765 --intervalo-minutos 60 --origem-permitida http://localhost:5173
+FNS_INTERVALO_MINUTOS=1440 FNS_PORTA=8765 ./iniciar-backend.command
+```
+
+### Execução manual via Maven / Java
 
 ```bash
 cd '/Users/brito/Desktop/FNSSystem /Projeto FNS Repasses'
@@ -63,6 +87,9 @@ Suba o JAR normalmente (`java -jar target/fns-repasses.jar servir --intervalo-mi
 ---
 
 ## 3. Regras de domínio que o Front-End deve respeitar
+
+> [!IMPORTANT]
+> As regras abaixo são **diretrizes internas de implementação** para o código do front-end — **não** devem ser copiadas como caixas de aviso técnico na interface principal do usuário. Exiba o aviso de cobertura parcial da CGU **somente** em telas/abas que consultem a rota da CGU, e avisos de meses ausentes **somente** quando `cobertura.faltantes` não estiver vazio.
 
 1. **Valores monetários sempre em centavos inteiros (`long`):**
    - `liquidoCentavos` é sempre inteiro não nulo; `brutoCentavos` e `descontoCentavos` podem ser `null` quando a fonte não informar o campo em algum lançamento do recorte.

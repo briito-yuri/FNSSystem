@@ -6,7 +6,9 @@ A versão atual consulta Fundo a Fundo (`2`) e Outros Pagamentos (`3`) pela font
 
 ## Executar
 
-Com o JAR pronto, execute `java -jar target/fns-repasses.jar servir` de dentro da pasta do projeto. É necessário Java 17 ou superior. Por padrão, o banco fica em `dados/fns-repasses.sqlite`, e a API responde em `http://127.0.0.1:8765`. Os dados gravados ficam disponíveis para consulta local mesmo sem internet. Uma atualização usa a conexão com o FNS.
+Para subir rapidamente no macOS/Linux (incluindo duplo clique no Finder), use o inicializador [iniciar-backend.command](../iniciar-backend.command) na raiz do repositório. Ele sobe na porta `8765`, desativa a atualização automática por padrão (`--intervalo-minutos 0`) e libera CORS para portas locais comuns de front-end (`5173`, `3000`, `4173`, `8080`). Use `--com-atualizacao`, `--intervalo-minutos NUM` ou as variáveis `FNS_PORTA`, `FNS_INTERVALO_MINUTOS`, `FNS_BANCO` e `FNS_ORIGENS_PERMITIDAS` para personalizar.
+
+Com o JAR pronto, também é possível executar diretamente `java -jar target/fns-repasses.jar servir` de dentro da pasta do projeto. É necessário Java 17 ou superior. Por padrão, o banco fica em `dados/fns-repasses.sqlite`, e a API responde em `http://127.0.0.1:8765`. Os dados gravados ficam disponíveis para consulta local mesmo sem internet. Uma atualização usa a conexão com o FNS.
 
 Para compilar a partir do código, use um JDK 17 ou superior. No macOS ou Linux, execute estes comandos na pasta do projeto.
 

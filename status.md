@@ -77,9 +77,11 @@ O coletor obtém as entidades e os pagamentos do FNS, confere o mês e a modalid
 
 ## Operação e verificação
 
-Para compilar, é necessário JDK 17 ou posterior. Execute os comandos abaixo a partir da raiz do repositório. `--intervalo-minutos 0` desativa o agendamento durante a conferência. Para usar outra base, informe `--banco` com o caminho do arquivo SQLite. [Guia do projeto](Projeto%20FNS%20Repasses/README.md) · [DevOps](Time%20Backend/DevOps/README.md)
+Para subir rapidamente o servidor local com CORS de desenvolvimento e atualização automática desligada, execute [iniciar-backend.command](iniciar-backend.command) na raiz do repositório (ou dê duplo clique no macOS). Use `--com-atualizacao` ou `FNS_INTERVALO_MINUTOS=1440` quando quiser ativar o agendamento. Para compilar manualmente, é necessário JDK 17 ou posterior. Execute os comandos abaixo a partir da raiz do repositório. `--intervalo-minutos 0` desativa o agendamento durante a conferência. Para usar outra base, informe `--banco` com o caminho do arquivo SQLite. [Guia do projeto](Projeto%20FNS%20Repasses/README.md) · [DevOps](Time%20Backend/DevOps/README.md)
 
 ```bash
+./iniciar-backend.command
+# Ou manualmente:
 cd "Projeto FNS Repasses"
 ./mvnw -B -ntp clean verify
 java -jar target/fns-repasses.jar servir --intervalo-minutos 0
@@ -111,6 +113,7 @@ O back-end está completo para esta entrega. O desenvolvimento do front-end ser�
 
 ## Referências de implementação
 
+- O inicializador [iniciar-backend.command](iniciar-backend.command) sobe a API local com um clique/comando, com atualização automática desligada por padrão e CORS local pronto para desenvolvimento do front-end.
 - O contrato completo da API (rotas, parâmetros, exemplos reais e tipos TypeScript) está pronto para o time de front-end. [Contrato da API para o Front-End](CONTRATO-API-FRONTEND.md)
 - As decisões de arquitetura, os registros de entrega e os testes anteriores estão na documentação da equipe. [Levantamento técnico](Time%20Backend/Levantamento%20T%C3%A9cnico.md) · [Registro de QA](Time%20Backend/QA/README.md) · [Continuidade](Time%20Backend/Continuidade%20do%20Projeto.md)
 - Sessões que retomarem o projeto podem registrar decisões, evidências e perguntas no mesmo arquivo de passagem. [Instruções de retomada e troca entre sessões](Time%20Backend/Passagem%20do%20Projeto.md)

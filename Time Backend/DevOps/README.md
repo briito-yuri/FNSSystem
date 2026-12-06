@@ -8,7 +8,9 @@ O status registra a entrega publicada e a passagem orienta a retomada do reproce
 
 ## Build e execução
 
-Execute de dentro da pasta `Projeto FNS Repasses`.
+Para iniciar o servidor local com um clique (macOS) ou um comando na raiz do repositório, use [iniciar-backend.command](../../iniciar-backend.command). Ele verifica/compila o JAR se necessário, valida se a porta está livre, mantém `--intervalo-minutos 0` por padrão para subida instantânea em desenvolvimento e libera CORS local (`5173`, `3000`, `4173`, `8080`). Aceita `--com-atualizacao`, `--intervalo-minutos`, `--porta`, `--banco`, `--origem-permitida` e as variáveis `FNS_PORTA`, `FNS_INTERVALO_MINUTOS`, `FNS_BANCO` e `FNS_ORIGENS_PERMITIDAS`.
+
+Para executar manualmente de dentro da pasta `Projeto FNS Repasses`:
 
 ```bash
 ./mvnw -B -ntp clean verify
