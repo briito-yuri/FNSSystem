@@ -8,6 +8,7 @@ import br.gov.fnsrepasses.modelo.TipoConsulta;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -46,6 +47,7 @@ public final class FonteConsultaDetalhada implements FonteRepasses {
     private static final String CNPJ_FUNDO_ESTADUAL_AL = "11659171000143";
     private static final Pattern PONTUACAO_DOCUMENTO = Pattern.compile("[^A-Za-z0-9]");
     private static final int ITENS_POR_PAGINA = 500;
+    private static final int LIMITE_PAGINA_UNICA = 3_000;
     private static final int REQUISICOES_SIMULTANEAS = 3;
     private static final int TENTATIVAS = 3;
     private static final Pattern ESPACOS = Pattern.compile("[\\p{Z}\\s]+");
@@ -121,7 +123,7 @@ public final class FonteConsultaDetalhada implements FonteRepasses {
             }
         }
 
-        var pagamentosPorMes = new HashMap<Integer, List<Repasse>>();
+        var pagamentos = new ArrayList<Pagamento>();
         var executor = Executors.newFixedThreadPool(REQUISICOES_SIMULTANEAS);
         try {
             var resultados = new ArrayList<Future<List<Pagamento>>>();
@@ -129,21 +131,35 @@ public final class FonteConsultaDetalhada implements FonteRepasses {
                 resultados.add(executor.submit(() -> capturarPagamentos(ano, mes, modalidade, parametros, entidade)));
             }
             for (Future<List<Pagamento>> resultado : resultados) {
-                for (Pagamento pagamento : aguardar(resultado)) {
-                    pagamentosPorMes.computeIfAbsent(pagamento.mes(), chave -> new ArrayList<>())
-                            .add(pagamento.repasse());
-                }
+                pagamentos.addAll(aguardar(resultado));
             }
         } finally {
             executor.shutdownNow();
+        }
+
+        var ocorrenciasMunicipais = new HashMap<IdentidadeMunicipal, Integer>();
+        for (Pagamento pagamento : pagamentos) {
+            if (pagamento.identidadeMunicipal() != null && !pagamento.doFundoEstadual()) {
+                ocorrenciasMunicipais.merge(pagamento.identidadeMunicipal(), 1, Integer::sum);
+            }
+        }
+        var pagamentosPorMes = new HashMap<Integer, List<Repasse>>();
+        for (Pagamento pagamento : pagamentos) {
+            IdentidadeMunicipal identidade = pagamento.identidadeMunicipal();
+            int ocorrencias = ocorrenciasMunicipais.getOrDefault(identidade, 0);
+            if (pagamento.doFundoEstadual() && ocorrencias > 0) {
+                ocorrenciasMunicipais.put(identidade, ocorrencias - 1);
+                continue;
+            }
+            pagamentosPorMes.computeIfAbsent(pagamento.mes(), chave -> new ArrayList<>()).add(pagamento.repasse());
         }
 
         var particoes = new HashMap<Integer, Particao>();
         int primeiro = mes == null ? 1 : mes;
         int ultimo = mes == null ? 12 : mes;
         for (int numero = primeiro; numero <= ultimo; numero++) {
-            List<Repasse> pagamentos = pagamentosPorMes.getOrDefault(numero, List.of());
-            particoes.put(numero, new Particao(ano, numero, modalidade.id(), FONTE, pagamentos));
+            List<Repasse> pagamentosDoMes = pagamentosPorMes.getOrDefault(numero, List.of());
+            particoes.put(numero, new Particao(ano, numero, modalidade.id(), FONTE, pagamentosDoMes));
         }
         return particoes;
     }
@@ -186,36 +202,38 @@ public final class FonteConsultaDetalhada implements FonteRepasses {
     private List<JsonNode> listar(String recurso, Map<String, String> parametros) throws IOException, InterruptedException {
         var filtros = new LinkedHashMap<>(parametros);
         filtros.put("count", Integer.toString(ITENS_POR_PAGINA));
-        var itens = new ArrayList<JsonNode>();
-        int total = 0;
-        int totalPaginas = 1;
-        for (int pagina = 1; pagina <= totalPaginas; pagina++) {
-            filtros.put("page", Integer.toString(pagina));
-            JsonNode resultado = consultar(recurso, filtros).path("resultado");
-            int totalInformado = resultado.path("total").asInt(-1);
-            int paginasInformadas = resultado.path("totalPaginas").asInt(-1);
-            JsonNode dados = resultado.path("dados");
-            if (totalInformado < 0 || paginasInformadas < 0 || !dados.isArray()
-                    || resultado.path("pagina").asInt(-1) != pagina - 1
-                    || (dados.isEmpty() && totalInformado != 0)
-                    || (totalInformado != 0 && (paginasInformadas == 0 || paginasInformadas > totalInformado))) {
-                throw new IOException("Paginação inválida do FNS em " + recurso);
+        filtros.put("page", "1");
+        Pagina pagina = lerPrimeiraPagina(recurso, filtros);
+        if (pagina.totalPaginas() > 1) {
+            if (pagina.total() > LIMITE_PAGINA_UNICA) {
+                throw new IOException("A consulta de " + recurso + " do FNS excede o limite para uma página segura; selecione um mês por vez");
             }
-            if (pagina == 1) {
-                total = totalInformado;
-                totalPaginas = paginasInformadas;
-            } else if (totalInformado != total || paginasInformadas != totalPaginas) {
+            // As consultas paginadas do FNS podem repetir linhas de uma página e omitir outras.
+            filtros.put("count", Integer.toString(pagina.total()));
+            Pagina completa = lerPrimeiraPagina(recurso, filtros);
+            if (pagina.total() != completa.total()) {
                 throw new IOException("O total informado pelo FNS mudou durante a consulta de " + recurso);
             }
-            dados.forEach(itens::add);
-            if (itens.size() > total) {
-                throw new IOException("O FNS enviou mais registros que o total em " + recurso);
-            }
+            pagina = completa;
         }
-        if (itens.size() != total) {
+        if (pagina.totalPaginas() > 1 || pagina.dados().size() != pagina.total()) {
             throw new IOException("A consulta de " + recurso + " do FNS retornou uma lista incompleta");
         }
+        var itens = new ArrayList<JsonNode>(pagina.total());
+        pagina.dados().forEach(itens::add);
         return itens;
+    }
+
+    private Pagina lerPrimeiraPagina(String recurso, Map<String, String> filtros) throws IOException, InterruptedException {
+        JsonNode resultado = consultar(recurso, filtros).path("resultado");
+        int total = resultado.path("total").asInt(-1);
+        int totalPaginas = resultado.path("totalPaginas").asInt(-1);
+        JsonNode dados = resultado.path("dados");
+        if (resultado.path("pagina").asInt(-1) != 0 || total < 0 || totalPaginas < 0 || !dados.isArray()
+                || dados.size() > total || (total > 0 && (dados.isEmpty() || totalPaginas == 0 || totalPaginas > total))) {
+            throw new IOException("Paginação inválida do FNS em " + recurso);
+        }
+        return new Pagina(total, totalPaginas, dados);
     }
 
     private JsonNode consultar(String recurso, Map<String, String> filtros) throws IOException, InterruptedException {
@@ -348,7 +366,15 @@ public final class FonteConsultaDetalhada implements FonteRepasses {
         Repasse repasse = new Repasse(entidade.municipio().codigo(), entidade.municipio().nome(), bloco, tipoRepasse,
                 centavos(item, "valorTotal"), centavos(item, "valorDescontoTotal"), liquido,
                 detalhes(item, id, entidade, codigoBloco));
-        return new Pagamento(dataPagamento.getMonthValue(), repasse);
+        IdentidadeMunicipal identidadeMunicipal = null;
+        if (modalidade == TipoConsulta.FUNDO_A_FUNDO && "MUNICIPAL".equals(texto(id, "esferaAdministrativa"))
+                && "S".equals(texto(item, "tipoRepasseEstado"))) {
+            // O FNS pode repetir uma parcela municipal na consulta do Fundo Estadual da mesma cidade.
+            ObjectNode dados = item.deepCopy();
+            dados.remove(List.of("valorTotalGeral", "valorDescontoTotalGeral", "valorLiquidoGeral"));
+            identidadeMunicipal = new IdentidadeMunicipal(entidade.codigoFNS(), dados);
+        }
+        return new Pagamento(dataPagamento.getMonthValue(), repasse, identidadeMunicipal);
     }
 
     private static Map<String, String> detalhes(JsonNode item, JsonNode id, Entidade entidade, String codigoBloco)
@@ -437,6 +463,15 @@ public final class FonteConsultaDetalhada implements FonteRepasses {
     private record Entidade(Municipio municipio, String codigoFNS, String documento, String razaoSocial, String esfera) {
     }
 
-    private record Pagamento(int mes, Repasse repasse) {
+    private record Pagina(int total, int totalPaginas, JsonNode dados) {
+    }
+
+    private record IdentidadeMunicipal(String codigoFNS, JsonNode dados) {
+    }
+
+    private record Pagamento(int mes, Repasse repasse, IdentidadeMunicipal identidadeMunicipal) {
+        boolean doFundoEstadual() {
+            return MunicipiosAlagoas.FUNDO_ESTADUAL.codigo().equals(repasse.codigoMunicipio());
+        }
     }
 }

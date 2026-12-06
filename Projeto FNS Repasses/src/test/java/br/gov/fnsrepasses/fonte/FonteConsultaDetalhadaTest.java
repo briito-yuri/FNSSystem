@@ -13,10 +13,13 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.YearMonth;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FonteConsultaDetalhadaTest {
     @ParameterizedTest
@@ -109,6 +112,98 @@ class FonteConsultaDetalhadaTest {
         }
     }
 
+    @Test
+    void prefereEntidadeMunicipalSomenteQuandoAsParcelasCoincidem() throws Exception {
+        var portal = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        portal.createContext("/entidades", troca -> responderPagina(troca, """
+                {"uf":"AL", "cpfCnpj":"11659171000143", "codigoMunicipioIBGE":"270430",
+                 "esferaAdministrativa":"ESTADUAL", "esferaEstadual":true},
+                {"uf":"AL", "cpfCnpj":"00000000000000", "codigoMunicipioIBGE":"270430",
+                 "esferaAdministrativa":"MUNICIPAL"}
+                """, 2, 1));
+        portal.createContext("/detalhe-pagamento", troca -> {
+            if (troca.getRequestURI().getQuery().contains("cpfCnpjUg=11659171000143")) {
+                String sobreposta = pagamentoFaf("MUNICIPAL", "M", 100);
+                String semContraparte = pagamentoFaf("MUNICIPAL", "X", 100);
+                String estadual = pagamentoFaf("ESTADUAL", "E", 100);
+                responderPagina(troca, String.join(",", sobreposta, sobreposta, semContraparte, estadual), 4, 1);
+            } else {
+                responder(troca, pagamentoFaf("MUNICIPAL", "M", 10));
+            }
+        });
+        portal.start();
+        try {
+            var endereco = URI.create("http://127.0.0.1:" + portal.getAddress().getPort() + "/");
+            var fonte = new FonteConsultaDetalhada(HttpClient.newHttpClient(), endereco, List.of());
+            var repasses = fonte.buscar(YearMonth.of(2004, 1), 2).repasses();
+            assertEquals(4, repasses.size());
+            assertEquals(List.of("M"), repasses.stream().filter(r -> r.codigoMunicipio().equals("2704302"))
+                    .map(r -> r.detalhes().get("numeroOrdemBancaria")).toList());
+            assertEquals(List.of("M", "X", "E"), repasses.stream().filter(r -> r.codigoMunicipio().equals("AL"))
+                    .map(r -> r.detalhes().get("numeroOrdemBancaria")).toList());
+        } finally {
+            portal.stop(0);
+        }
+    }
+
+    @Test
+    void substituiPaginacaoInstavelPorUmaPaginaCompleta() throws Exception {
+        var portal = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var consultas = new CopyOnWriteArrayList<String>();
+        portal.createContext("/entidades", FonteConsultaDetalhadaTest::listarEntidades);
+        portal.createContext("/detalhe-pagamento", troca -> {
+            String query = troca.getRequestURI().getQuery();
+            consultas.add(query);
+            String comum = pagamentoFaf("MUNICIPAL", "M", 5_010);
+            String primeira = String.join(",", Collections.nCopies(500, comum));
+            if (query.contains("count=501")) {
+                responderPagina(troca, primeira + "," + pagamentoFaf("MUNICIPAL", "X", 5_010), 501, 1);
+            } else {
+                responderPagina(troca, primeira, 501, 2);
+            }
+        });
+        portal.start();
+        try {
+            var endereco = URI.create("http://127.0.0.1:" + portal.getAddress().getPort() + "/");
+            var fonte = new FonteConsultaDetalhada(HttpClient.newHttpClient(), endereco, List.of());
+            var repasses = fonte.buscar(YearMonth.of(2004, 1), 2).repasses();
+            assertEquals(501, repasses.size());
+            assertEquals("X", repasses.get(500).detalhes().get("numeroOrdemBancaria"));
+            assertEquals(2, consultas.size());
+            assertTrue(consultas.get(0).contains("count=500&page=1"));
+            assertTrue(consultas.get(1).contains("count=501&page=1"));
+        } finally {
+            portal.stop(0);
+        }
+    }
+
+    @Test
+    void rejeitaConsultaQueExcedeUmaPaginaSegura() throws Exception {
+        var portal = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        portal.createContext("/entidades", FonteConsultaDetalhadaTest::listarEntidades);
+        portal.createContext("/detalhe-pagamento", troca ->
+                responderPagina(troca, pagamentoFaf("MUNICIPAL", "M", 30_010), 3_001, 7));
+        portal.start();
+        try {
+            var endereco = URI.create("http://127.0.0.1:" + portal.getAddress().getPort() + "/");
+            var fonte = new FonteConsultaDetalhada(HttpClient.newHttpClient(), endereco, List.of());
+            var erro = assertThrows(IOException.class, () -> fonte.buscar(YearMonth.of(2004, 1), 2));
+            assertTrue(erro.getMessage().contains("excede o limite para uma página segura"));
+        } finally {
+            portal.stop(0);
+        }
+    }
+
+    private static String pagamentoFaf(String esfera, String ordem, int totalConsulta) {
+        return """
+                {"uf":"AL", "anoPagamento":2004, "mesPagamento":1,
+                 "id":{"indicadorFundoAFundo":"S", "esferaAdministrativa":"%s"},
+                 "tipoRepasse":"ESTADUAL", "tipoRepasseEstado":"S", "codigoBloco":"0",
+                 "valorLiquido":10.00, "valorTotal":10.00, "valorDescontoTotal":0,
+                 "valorLiquidoGeral":%d, "numeroDocumentoSiafi":"%s"}
+                """.formatted(esfera, totalConsulta, ordem);
+    }
+
     private static void listarEntidades(HttpExchange troca) throws IOException {
         if (troca.getRequestURI().getQuery().contains("tipoConsulta=3")) {
             responder(troca, """
@@ -143,9 +238,13 @@ class FonteConsultaDetalhadaTest {
     }
 
     private static void responder(HttpExchange troca, String dado) throws IOException {
+        responderPagina(troca, dado, 1, 1);
+    }
+
+    private static void responderPagina(HttpExchange troca, String dados, int total, int paginas) throws IOException {
         String json = """
-                {"resultado":{"dados":[%s],"pagina":0,"total":1,"totalPaginas":1}}
-                """.formatted(dado);
+                {"resultado":{"dados":[%s],"pagina":0,"total":%d,"totalPaginas":%d}}
+                """.formatted(dados, total, paginas);
         byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
         try {
             troca.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
