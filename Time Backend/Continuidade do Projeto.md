@@ -1,6 +1,6 @@
 # Continuidade do Projeto FNS Repasses
 
-Este documento registra o escopo, as decisões e o ponto de retomada do trabalho. A arquitetura e a operação estão no [Levantamento Técnico](Levantamento%20T%C3%A9cnico.md). Os comandos de compilação e de uso da API estão no [README do projeto](../Projeto%20FNS%20Repasses/README.md).
+Este documento registra o escopo, as decisões e o ponto de retomada do trabalho. A visão geral da entrega está no [status do projeto](../status.md). A arquitetura e a operação estão no [Levantamento Técnico](Levantamento%20T%C3%A9cnico.md), e os comandos estão no [README do projeto](../Projeto%20FNS%20Repasses/README.md).
 
 ## Decisões do projeto
 
@@ -92,7 +92,7 @@ O dashboard deve consultar totais da API para o recorte completo. A tabela pagin
 - A atualização encontrou sete entidades de 2018 com `esferaAdministrativa` vazia. A resposta bruta traz `tipoDirigente=Prefeito(a)`, `federal=false`, `esferaEstadual=false` e código municipal IBGE válido. O coletor agora preenche `MUNICIPAL` apenas para esse padrão explícito; outros casos sem esfera continuam falhando. Foi adicionado teste JUnit para esse fallback restrito. O build após a correção passou com 13 testes.
 - Uma falha de conexão foi retomada com nova tentativa; a listagem de entidades de 2021 respondeu HTTP 200, e a carga 2021–2026 concluiu 72/72 competências. O status final das partições, e não a primeira execução interrompida, é a evidência da cobertura.
 - API local com as duas modalidades: jan/2004 → 1.003 linhas, bruto `2.785.748.662`, descontos `97.791.703`, líquido `2.687.956.959` centavos; jul/2025 → 2.458 linhas, bruto `43.024.316.061`, descontos `332.411.121`, líquido `42.691.904.940` centavos. Os totais de Outros Pagamentos nesses meses continuam 24/`32.507.998` e 114/`898.035.422` centavos, respectivamente.
-- **Reconciliação FAF jan/2004 aberta:** uma consulta estadual direta ao `/detalhe-pagamento` com `ano=2004&mes=1&tipoConsulta=2&estado=AL` e `municipio`/`cpfCnpjUg` vazios retornou `total=877` e `valorLiquidoGeral=2.648.505.119` centavos. A ingestão por entidade e município somou 979 linhas e `2.655.448.961` centavos. Em contraste, consulta oficial direta de Água Branca (`municipio=270010`) retornou 8 linhas e `5.594.879` centavos; SQLite retornou os mesmos 8/`5.594.879`. A consulta estadual direta tem 877 linhas em duas páginas e sua soma linha a linha também não reproduz `valorLiquidoGeral`. Não esconder nem “corrigir” essa diferença por deduplicação presumida; antes de afirmar que o total estadual FAF de jan/2004 está reconciliado, verificar no contrato do portal a semântica dos filtros/agregados e comparar por município. Isso não altera a conferência independente de Outros Pagamentos jan/2004/jul/2025.
+- A primeira conferência de Fundo a Fundo em jan/2004 encontrou diferença entre a consulta estadual e a soma por entidade. A consulta estadual informou 877 linhas e R$ 26.485.051,19, enquanto a primeira carga por entidade gravou 979 linhas e R$ 26.554.489,61. Em Água Branca, o FNS e o SQLite apresentaram oito lançamentos e R$ 55.948,79. A reconciliação posterior está registrada abaixo.
 - Verificação executada após o fallback: `./mvnw -B -ntp clean verify` → `BUILD SUCCESS`, 13 testes, 0 falhas, 0 erros, 0 ignorados. A saída inclui o aviso esperado do teste que simula fonte temporariamente indisponível.
 
 ### Revisão da entrega
@@ -107,7 +107,7 @@ O dashboard deve consultar totais da API para o recorte completo. A tabela pagin
 
 A consulta direta de Fundo a Fundo para `estado=AL` com município e documento vazios devolveu 877 linhas numa única página de tamanho 1.000. A soma dos valores líquidos foi **R$ 26.485.051,19**, igual ao campo `valorLiquidoGeral`. Com tamanho 500, o mesmo recorte retornou 500 e 377 linhas com **R$ 26.439.561,19**. A comparação por conteúdo, excluindo somente os campos de total geral, encontrou oito ocorrências excedentes e oito ausentes nas duas páginas. O efeito se reproduziu diretamente no serviço do FNS, antes de qualquer gravação em SQLite. [Consulta Detalhada do FNS](https://consultafns.saude.gov.br/#/detalhada)
 
-O comando consulta os três tamanhos de recorte e imprime somente contagens e valores agregados.
+O comando compara a página única, as duas páginas e as consultas com e sem documento em Maceió. A saída contém contagens e valores agregados.
 
 ```bash
 python3 - <<'PY'
@@ -121,9 +121,10 @@ base = 'https://consultafns.saude.gov.br/recursos/consulta-detalhada/detalhe-pag
 filtros = dict(ano=2004, mes=1, tipoConsulta=2, estado='AL', municipio='', cpfCnpjUg='',
                blocos='', grupo='', componentes='', acoes='', repasse='', dataInicialOb='', dataFinalOb='')
 
-def buscar(tamanho, pagina):
-    consulta = urlencode(filtros | dict(count=tamanho, page=pagina))
-    with urlopen(base + '?' + consulta, timeout=30) as resposta:
+def buscar(tamanho, pagina, recurso='detalhe-pagamento', **recorte):
+    consulta = urlencode(filtros | recorte | dict(count=tamanho, page=pagina))
+    endereco = base.rsplit('/', 1)[0] + '/' + recurso
+    with urlopen(endereco + '?' + consulta, timeout=30) as resposta:
         return json.load(resposta, parse_float=Decimal)['resultado']['dados']
 
 def ocorrencias(linhas):
@@ -139,13 +140,61 @@ inteira, paginada = ocorrencias(unica), ocorrencias(partes)
 print('Pagina unica:', len(unica), soma(unica))
 print('Duas paginas:', len(partes), soma(partes))
 print('Excedentes/ausentes:', sum((paginada - inteira).values()), sum((inteira - paginada).values()))
+
+entidades = buscar(1000, 1, recurso='entidades')
+def maceio(estadual):
+    linhas = []
+    for entidade in entidades:
+        if str(entidade['codigoMunicipioIBGE']) == '270430' and entidade['esferaEstadual'] == estadual:
+            linhas.extend(buscar(1000, 1, municipio='270430', cpfCnpjUg=entidade['cpfCnpj']))
+    return ocorrencias(linhas)
+
+municipal, estadual = maceio(False), maceio(True)
+sem_documento = ocorrencias(buscar(1000, 1, municipio='270430'))
+comuns = municipal & estadual
+print('Maceió / Fundo / sem documento:', sum(municipal.values()), sum(estadual.values()), sum(sem_documento.values()))
+print('Sobreposição:', sum(comuns.values()), sum(Decimal(str(json.loads(chave)['valorLiquido'])) * n
+                                              for chave, n in comuns.items()))
+print('União igual à consulta municipal sem documento:', (municipal | estadual) == sem_documento)
 PY
 ```
 
-1. Consultar as fichas de [Engenharia Java](Engenharia%20Java/README.md), [Engenharia de Dados](Engenharia%20de%20Dados/README.md), [DevOps](DevOps/README.md) e [QA](QA/README.md) para a implementação e as evidências acima.
-2. Os recortes de conferência real de Outros Pagamentos jan/2004 e jul/2025 foram importados e comparados com as referências; manter as tabelas FNS, CGU e anual separadas.
-3. Melhorar a retomada dos ZIPs CGU por mês e decidir, com a interface, se essa fonte alternativa será exibida como série separada enquanto faltar o detalhe FNS.
-4. Resolver a reconciliação documentada para Fundo a Fundo estadual jan/2004. A cobertura mensal 2004–2026 foi importada; validar a soma por município contra o agregado estadual para esse caso antes de declarar os totais estaduais FAF historicamente reconciliados.
+#### Reconciliação por entidade e por município
+
+Em janeiro e fevereiro de 2004, a consulta estadual agrupou em uma linha as 102 parcelas de uma mesma ordem e processo. A soma das parcelas do detalhamento municipal foi R$ 240.627,93 em cada mês. Além do agrupamento, a consulta do Fundo Estadual voltou a incluir a parcela municipal de Maceió de R$ 69.438,42. Em janeiro, os 22 campos da linha bruta coincidiram após a exclusão dos três totalizadores da consulta. A união dos 39 lançamentos da entidade municipal e dos 50 do Fundo reproduziu as 88 linhas de Maceió sem filtro de documento, com uma ocorrência comum. A consulta mensal e o lote anual filtrado para janeiro coincidiram nas três entidades com pagamentos amostradas. [Consulta Detalhada do FNS](https://consultafns.saude.gov.br/#/detalhada)
+
+O coletor preserva as parcelas por município e retira uma ocorrência do Fundo Estadual quando a linha nativa de esfera municipal coincide com a contraparte da mesma cidade. O pareamento conserva a multiplicidade das demais linhas. Após a reimportação de 2004 na cópia, as 101 linhas a mais em cada um dos dois meses referem-se ao detalhamento das 102 parcelas. Os valores líquidos da base e da consulta estadual coincidem nesses recortes.
+
+| Período e modalidade | Consulta estadual em página única | SQLite antes | SQLite conferido |
+| --- | ---: | ---: | ---: |
+| Jan/2004 · Fundo a Fundo | 877 · R$ 26.485.051,19 | 979 · R$ 26.554.489,61 | 978 · R$ 26.485.051,19 |
+| Fev/2004 · Fundo a Fundo | 887 · R$ 25.439.365,39 | 989 · R$ 25.508.803,81 | 988 · R$ 25.439.365,39 |
+| Jul/2025 · Fundo a Fundo | 2.344 · R$ 417.938.695,18 | 2.344 · R$ 417.938.695,18 | 2.344 · R$ 417.938.695,18 |
+| Jan/2004 · Outros Pagamentos | 24 · R$ 325.079,98 | 24 · R$ 325.079,98 | 24 · R$ 325.079,98 |
+| Jul/2025 · Outros Pagamentos | 114 · R$ 8.980.354,22 | 114 · R$ 8.980.354,22 | 114 · R$ 8.980.354,22 |
+
+As ocorrências comparáveis de jul/2025 em Fundo a Fundo e de jan/2004 e jul/2025 em Outros Pagamentos coincidiram individualmente. As amostras delimitam esta verificação. O agrupamento observado em 2004 depende do recorte devolvido pelo FNS.
+
+A comparação da antiga paginação de 500 com a página única encontrou seis consultas anuais por entidade com linhas substituídas. Na tabela, a diferença de valor compara a página única oficial com a base anterior para a mesma entidade e competência.
+
+| Competência | Município | Ocorrências omitidas e substituídas | Diferença líquida |
+| --- | --- | ---: | ---: |
+| Dez/2005 | Maceió | 2 | −R$ 9.548,36 |
+| Dez/2014 | Maceió | 3 | −R$ 8.942.254,70 |
+| Dez/2015 | Maceió | 7 | +R$ 5.391.197,13 |
+| Nov/2016 | Maceió | 4 | +R$ 1.035.958,26 |
+| Dez/2016 | Arapiraca | 2 | −R$ 100.479,74 |
+| Nov/2017 | Maceió | 1 | −R$ 1.273.891,82 |
+
+Quando a fonte anuncia mais páginas, o coletor pede uma página com o total informado e valida a quantidade recebida. O teste em jul/2025 recebeu as 2.344 linhas completas, com soma igual ao agregado. Se a fonte não entregar a página completa, a atualização sinaliza a falha e o mês já armazenado permanece consultável.
+
+#### Detalhes de pagamento e relatórios
+
+O painel abre os campos armazenados de cada lançamento a partir da lista. A prévia resumida agrupa os lançamentos por período, modalidade, bloco e tipo de repasse. A prévia detalhada percorre todas as páginas dos filtros aplicados, exibe o progresso e habilita a impressão após carregar o conjunto completo. As duas prévias registram filtros, totais, fontes, data da geração, meses sem carga e meses gravados com zero pagamentos.
+
+`./mvnw -B -ntp clean verify` passou com 23 testes. A validação no Chromium com o JAR e a cópia do SQLite conferiu abertura e foco do detalhe, os oito grupos do resumo, as 1.002 linhas do relatório detalhado de dez/2003 a jan/2004, a indicação de dez/2003 ausente e dez/2004 processado com zero em Outros Pagamentos. Uma falha injetada na segunda página bloqueou a impressão até a nova tentativa, que completou o relatório e gerou um PDF em memória.
+
+Exportação CSV e comparação entre períodos ou municípios ficam para etapa posterior. A série complementar da CGU segue com cobertura parcial. Os papéis e os demais critérios de conferência estão nas fichas de [Engenharia Java](Engenharia%20Java/README.md), [Engenharia de Dados](Engenharia%20de%20Dados/README.md), [DevOps](DevOps/README.md) e [QA](QA/README.md).
 
 ## Desafios que merecem acompanhamento
 
