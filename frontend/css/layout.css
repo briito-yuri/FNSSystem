@@ -255,6 +255,14 @@
   display: flex;
 }
 
+/* Containers internos das views herdam o mesmo espaçamento vertical FigCraft V7.1.6 */
+.tab-panel > div[id$="-content"] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
 /* ── Barra de Filtros Contextual (Visão Geral / Município / Comparativo) ── */
 .context-bar {
   display: flex;

@@ -212,6 +212,14 @@
 }
 
 /* ── 3. Mapa Coroplético de Alagoas + Inset Fundo Estadual (AL) ─────────── */
+#vg-alagoas-map {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
 .al-map-legend {
   display: flex;
   align-items: center;
@@ -245,7 +253,8 @@
 
 .al-map-stage {
   position: relative;
-  min-height: 290px;
+  flex: 1;
+  min-height: 360px;
   background-color: var(--color-map-bg);
   background-image:
     linear-gradient(to right, var(--color-map-grid) 1px, transparent 1px),
@@ -253,7 +262,7 @@
   background-size: 28px 28px;
   border: var(--border-control);
   border-radius: var(--radius-md);
-  padding: 12px;
+  padding: 12px 14px;
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -262,9 +271,10 @@
 
 .al-map-svg {
   width: 100%;
-  height: auto;
-  max-height: 295px;
+  height: 100%;
+  max-height: 420px;
   overflow: visible;
+  display: block;
 }
 
 .al-map-muni {

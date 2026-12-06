@@ -12,6 +12,7 @@
 import {
   ALAGOAS_MAP_REGIONS,
   ALAGOAS_MAP_SHADOW_PATH,
+  ALAGOAS_MAP_VIEWBOX,
   ALAGOAS_MAP_TIGHT_VIEWBOX,
   ALAGOAS_MAP_CHOROPLETH_SCALE,
   ALAGOAS_MAP_COLORS,
@@ -520,9 +521,9 @@ export function renderAlagoasChoroplethMap(
   const maceioMun = ALAGOAS_MAP_REGIONS.find((r) => r.isCapital);
   const maceioPinMarkup = maceioMun
     ? `<g pointer-events="none">
-        <line x1="${maceioMun.centroid.x}" y1="${maceioMun.centroid.y}" x2="${maceioMun.centroid.x + 28}" y2="${maceioMun.centroid.y + 4}" stroke="#142B5B" stroke-width="1.5"></line>
-        <circle cx="${maceioMun.centroid.x}" cy="${maceioMun.centroid.y}" r="4.5" fill="#142B5B" stroke="#FFFFFF" stroke-width="1.8"></circle>
-        <text x="${maceioMun.centroid.x + 32}" y="${maceioMun.centroid.y + 8}" font-family="Montserrat, sans-serif" font-size="11.5" font-weight="800" fill="#142B5B">Maceió</text>
+        <line x1="${maceioMun.centroid.x}" y1="${maceioMun.centroid.y}" x2="${maceioMun.centroid.x + 32}" y2="${maceioMun.centroid.y + 2}" stroke="#142B5B" stroke-width="1.6"></line>
+        <circle cx="${maceioMun.centroid.x}" cy="${maceioMun.centroid.y}" r="4.8" fill="#142B5B" stroke="#FFFFFF" stroke-width="1.8"></circle>
+        <text x="${maceioMun.centroid.x + 36}" y="${maceioMun.centroid.y + 6}" font-family="Montserrat, sans-serif" font-size="12" font-weight="800" fill="#142B5B">Maceió</text>
       </g>`
     : '';
 
@@ -539,11 +540,11 @@ export function renderAlagoasChoroplethMap(
     </div>
 
     <div class="al-map-stage">
-      <svg class="al-map-svg" viewBox="${ALAGOAS_MAP_TIGHT_VIEWBOX}" role="img" aria-label="Mapa coroplético oficial dos 102 municípios de Alagoas (malha IBGE)">
-        <text x="30" y="22" font-family="Montserrat, sans-serif" font-size="10" font-weight="800" letter-spacing="0.08em" fill="${ALAGOAS_MAP_COLORS.geoLabel}">SERTÃO</text>
-        <text x="235" y="22" font-family="Montserrat, sans-serif" font-size="10" font-weight="800" letter-spacing="0.08em" fill="${ALAGOAS_MAP_COLORS.geoLabel}">AGRESTE</text>
-        <text x="455" y="22" font-family="Montserrat, sans-serif" font-size="10" font-weight="800" letter-spacing="0.08em" fill="${ALAGOAS_MAP_COLORS.geoLabel}">LITORAL</text>
-        <text x="24" y="336" font-family="Montserrat, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.06em" fill="${ALAGOAS_MAP_COLORS.geoLabel}">RIO SÃO FRANCISCO · 102 MUNICÍPIOS (IBGE)</text>
+      <svg class="al-map-svg" viewBox="${ALAGOAS_MAP_VIEWBOX}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Mapa coroplético oficial dos 102 municípios de Alagoas (malha IBGE)">
+        <text x="20" y="18" font-family="Montserrat, sans-serif" font-size="10.5" font-weight="800" letter-spacing="0.08em" fill="${ALAGOAS_MAP_COLORS.geoLabel}">SERTÃO</text>
+        <text x="235" y="18" font-family="Montserrat, sans-serif" font-size="10.5" font-weight="800" letter-spacing="0.08em" fill="${ALAGOAS_MAP_COLORS.geoLabel}">AGRESTE</text>
+        <text x="515" y="18" font-family="Montserrat, sans-serif" font-size="10.5" font-weight="800" letter-spacing="0.08em" fill="${ALAGOAS_MAP_COLORS.geoLabel}">LITORAL · ATLÂNTICO</text>
+        <text x="20" y="346" font-family="Montserrat, sans-serif" font-size="10" font-weight="700" letter-spacing="0.06em" fill="${ALAGOAS_MAP_COLORS.geoLabel}">RIO SÃO FRANCISCO</text>
 
         <path d="${ALAGOAS_MAP_SHADOW_PATH}" fill="${ALAGOAS_MAP_COLORS.shadow}" opacity="0.9" pointer-events="none"></path>
         <g class="al-map-regions">${pathsMarkup}</g>
@@ -589,7 +590,7 @@ export function renderAlagoasChoroplethMap(
       <div class="al-map-tooltip__value">${escapeHtml(formatCurrencyFromCentavos(agg.liquidoCentavos))}</div>
       <div class="tabular-nums">${escapeHtml(formatInteger(agg.quantidade))} lanç. · ${escapeHtml(formatPercent(pctTotal))} de AL</div>
       <div style="margin-top:3px; opacity:0.9; font-size:10px;">${escapeHtml(agg.mun.mesorregiao)} · IBGE ${escapeHtml(agg.mun.codigoIbge)}</div>
-      <div class="al-map-tooltip__hint">Clique para filtrar este município →</div>
+      <div class="al-map-tooltip__hint">Clique para abrir dashboard do município →</div>
     `;
 
     if (eventOrTarget && typeof eventOrTarget.clientX === 'number') {
@@ -606,16 +607,10 @@ export function renderAlagoasChoroplethMap(
   for (const pathEl of pathEls) {
     const codigoIbge = pathEl.dataset.codigoIbge;
 
-    pathEl.addEventListener('mouseenter', (ev) => {
-      pathEl.parentNode?.appendChild(pathEl);
-      showMuniTooltip(codigoIbge, ev);
-    });
+    pathEl.addEventListener('mouseenter', (ev) => showMuniTooltip(codigoIbge, ev));
     pathEl.addEventListener('mousemove', (ev) => showMuniTooltip(codigoIbge, ev));
     pathEl.addEventListener('mouseleave', hideTooltip);
-    pathEl.addEventListener('focus', () => {
-      pathEl.parentNode?.appendChild(pathEl);
-      showMuniTooltip(codigoIbge, pathEl);
-    });
+    pathEl.addEventListener('focus', () => showMuniTooltip(codigoIbge, pathEl));
     pathEl.addEventListener('blur', hideTooltip);
 
     const handleSelect = () => {
@@ -750,13 +745,24 @@ export function renderEvolucaoMensalChart(
       peakComp = it.competencia;
     }
   }
-  const scaleMax = maxCentavos > 0 ? maxCentavos * 1.14 : 100;
+  const scaleMax = maxCentavos > 0 ? maxCentavos * 1.16 : 100;
+
+  // Unidade compartilhada para evitar rótulos colidindo nas barras (padrão limpo FigCraft V7.1.6)
+  const unitDivisor = maxCentavos >= 100_000_000 ? 100_000_000 : maxCentavos >= 100_000 ? 100_000 : 100;
+  const unitLabel = maxCentavos >= 100_000_000 ? 'R$ milhões' : maxCentavos >= 100_000 ? 'R$ mil' : 'R$';
+  const fmtBarVal = (centavos) => {
+    const v = centavos / unitDivisor;
+    return v.toLocaleString('pt-BR', {
+      minimumFractionDigits: v >= 100 ? 1 : 1,
+      maximumFractionDigits: 1,
+    });
+  };
 
   const svgW = 680;
-  const svgH = 224;
-  const padL = 62;
-  const padR = 14;
-  const padT = 26;
+  const svgH = 228;
+  const padL = 56;
+  const padR = 26;
+  const padT = 28;
   const padB = 34;
   const plotW = svgW - padL - padR;
   const plotH = svgH - padT - padB;
@@ -766,7 +772,7 @@ export function renderEvolucaoMensalChart(
     .map((ratio) => {
       const y = padT + plotH - ratio * plotH;
       const val = Math.round(scaleMax * ratio);
-      const label = formatCurrencyCompact(val).replace(/^R\$\s*/, '');
+      const label = ratio === 0 ? '0' : fmtBarVal(val);
       return `
         <line class="chart-grid-line" x1="${padL}" y1="${y.toFixed(1)}" x2="${svgW - padR}" y2="${y.toFixed(1)}"></line>
         <text class="chart-axis-label" x="${padL - 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="end">${escapeHtml(label)}</text>
@@ -775,8 +781,9 @@ export function renderEvolucaoMensalChart(
     .join('');
 
   const slotW = plotW / itens.length;
-  const barW = Math.max(10, Math.min(36, slotW * 0.64));
-  const showAllValues = itens.length <= 14;
+  const barW = Math.max(10, Math.min(34, slotW * 0.6));
+  const labelStep = Math.max(1, Math.ceil(40 / slotW));
+  const xLabelStep = Math.max(1, Math.ceil(36 / slotW));
 
   const barsMarkup = itens
     .map((item, idx) => {
@@ -798,16 +805,17 @@ export function renderEvolucaoMensalChart(
           ? `${MESES_CURTOS[item.mes - 1]}${isActive ? ' ★' : ''}`
           : formatCompetenciaCurta(item.competencia);
 
-      const compactVal = formatCurrencyCompact(item.liquidoCentavos).replace(/^R\$\s*/, '');
-      const showVal = showAllValues || isActive || isPeak;
+      const compactVal = fmtBarVal(item.liquidoCentavos);
+      const showVal = isActive || isPeak || (idx % labelStep === 0 && (itens.length <= 14 || slotW >= 38));
+      const showXLabel = isActive || idx % xLabelStep === 0 || idx === itens.length - 1;
       const aria = `${formatCompetenciaPorExtenso(item.competencia)}: ${formatCurrencyFromCentavos(item.liquidoCentavos)} (${formatInteger(item.quantidade)} lançamentos). Clique para abrir o Card do Mês.`;
 
       return `
         <g class="bar-group" data-idx="${idx}" tabindex="0" role="button" aria-label="${escapeHtml(aria)}">
           <rect x="${(cx - slotW / 2).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${plotH + padB}" fill="transparent"></rect>
           <rect class="${rectCls}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="3"></rect>
-          ${showVal ? `<text class="chart-value-label" x="${cx.toFixed(1)}" y="${Math.max(12, y - 6).toFixed(1)}" text-anchor="middle">${escapeHtml(compactVal)}</text>` : ''}
-          <text class="chart-axis-label" x="${cx.toFixed(1)}" y="${svgH - 12}" text-anchor="middle" ${isActive ? 'fill="#142B5B"' : ''}>${escapeHtml(xLabel)}</text>
+          ${showVal ? `<text class="chart-value-label" x="${cx.toFixed(1)}" y="${Math.max(13, y - 6).toFixed(1)}" text-anchor="middle" style="font-size:9.5px; paint-order:stroke; stroke:#FFF9E7; stroke-width:3px;">${escapeHtml(compactVal)}</text>` : ''}
+          ${showXLabel ? `<text class="chart-axis-label" x="${cx.toFixed(1)}" y="${svgH - 12}" text-anchor="middle" ${isActive ? 'fill="#142B5B"' : ''}>${escapeHtml(xLabel)}</text>` : ''}
         </g>
       `;
     })
@@ -821,6 +829,7 @@ export function renderEvolucaoMensalChart(
           <span class="chart-legend__item"><span class="chart-legend__dot chart-legend__dot--navy"></span>Pico</span>
           <span class="chart-legend__item"><span class="chart-legend__dot chart-legend__dot--blue-bar"></span>Demais meses</span>
         </div>
+        <span class="chart-legend__item" style="font-family:var(--font-mono); font-size:10px; color:var(--color-text-muted);">Valores em ${escapeHtml(unitLabel)}</span>
       </div>
       <svg class="chart-svg" viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="Evolução mensal dos repasses líquidos em reais">
         ${gridLines}
@@ -1075,23 +1084,32 @@ export function renderMunicipioStackedChart(
     }
   }
   const mediaCentavos = Math.round(somaTotal / itens.length);
-  const scaleMax = Math.max(maxCentavos, mediaCentavos, 100) * 1.15;
+  const scaleMax = Math.max(maxCentavos, mediaCentavos, 100) * 1.18;
+
+  const unitDivisor = maxCentavos >= 100_000_000 ? 100_000_000 : maxCentavos >= 100_000 ? 100_000 : 100;
+  const unitLabel = maxCentavos >= 100_000_000 ? 'R$ milhões' : maxCentavos >= 100_000 ? 'R$ mil' : 'R$';
+  const fmtStackVal = (centavos) =>
+    (centavos / unitDivisor).toLocaleString('pt-BR', {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    });
 
   const svgW = 680;
-  const svgH = 236;
-  const padL = 62;
-  const padR = 16;
-  const padT = 26;
+  const svgH = 240;
+  const padL = 56;
+  const padR = 26;
+  const padT = 28;
   const padB = 34;
   const plotW = svgW - padL - padR;
   const plotH = svgH - padT - padB;
+  const meanY = padT + plotH - (mediaCentavos / scaleMax) * plotH;
 
   const yTicks = [0, 0.33, 0.66, 1];
   const gridLines = yTicks
     .map((ratio) => {
       const y = padT + plotH - ratio * plotH;
       const val = Math.round(scaleMax * ratio);
-      const label = formatCurrencyCompact(val).replace(/^R\$\s*/, '');
+      const label = ratio === 0 ? '0' : fmtStackVal(val);
       return `
         <line class="chart-grid-line" x1="${padL}" y1="${y.toFixed(1)}" x2="${svgW - padR}" y2="${y.toFixed(1)}"></line>
         <text class="chart-axis-label" x="${padL - 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="end">${escapeHtml(label)}</text>
@@ -1100,7 +1118,8 @@ export function renderMunicipioStackedChart(
     .join('');
 
   const slotW = plotW / itens.length;
-  const barW = Math.max(10, Math.min(34, slotW * 0.64));
+  const barW = Math.max(10, Math.min(34, slotW * 0.6));
+  const labelStep = Math.max(1, Math.ceil(40 / slotW));
 
   const barsMarkup = itens
     .map((item, idx) => {
@@ -1122,7 +1141,12 @@ export function renderMunicipioStackedChart(
           ? MESES_CURTOS[item.mes - 1]
           : formatCompetenciaCurta(item.competencia);
 
-      const totalCompact = formatCurrencyCompact(item.totalCentavos).replace(/^R\$\s*/, '');
+      const totalCompact = fmtStackVal(item.totalCentavos);
+      const showVal = isPeak || (idx % labelStep === 0 && itens.length <= 14);
+      let labelY = Math.max(14, topY - 6);
+      if (Math.abs(labelY - meanY) < 8) {
+        labelY = labelY <= meanY ? Math.max(14, meanY - 8) : Math.min(topY - 4, meanY + 11);
+      }
       const aria = `${formatCompetenciaPorExtenso(item.competencia)}: Total ${formatCurrencyFromCentavos(item.totalCentavos)}, Fundo a Fundo ${formatCurrencyFromCentavos(item.fafCentavos)}, Outros Pagamentos ${formatCurrencyFromCentavos(item.outrosCentavos)}.`;
 
       return `
@@ -1130,19 +1154,18 @@ export function renderMunicipioStackedChart(
           <rect x="${(cx - slotW / 2).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${plotH + padB}" fill="transparent"></rect>
           ${fafH > 0 ? `<rect x="${x.toFixed(1)}" y="${fafY.toFixed(1)}" width="${barW.toFixed(1)}" height="${fafH.toFixed(1)}" fill="${fafFill}" stroke="#22281E" stroke-width="1.5" rx="2"></rect>` : ''}
           ${outH > 0 ? `<rect x="${x.toFixed(1)}" y="${outY.toFixed(1)}" width="${barW.toFixed(1)}" height="${outH.toFixed(1)}" fill="#DEB03C" stroke="#22281E" stroke-width="1.5" rx="2"></rect>` : ''}
-          ${itens.length <= 14 ? `<text class="chart-value-label" x="${cx.toFixed(1)}" y="${Math.max(12, topY - 5).toFixed(1)}" text-anchor="middle">${escapeHtml(totalCompact)}</text>` : ''}
+          ${showVal ? `<text class="chart-value-label" x="${cx.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" style="font-size:9.5px; paint-order:stroke; stroke:#FFF9E7; stroke-width:3.5px;">${escapeHtml(totalCompact)}</text>` : ''}
           <text class="chart-axis-label" x="${cx.toFixed(1)}" y="${svgH - 12}" text-anchor="middle">${escapeHtml(xLabel)}</text>
         </g>
       `;
     })
     .join('');
 
-  const meanY = padT + plotH - (mediaCentavos / scaleMax) * plotH;
   const meanLineMarkup = `
     <g pointer-events="none">
       <line class="chart-mean-line" x1="${padL}" y1="${meanY.toFixed(1)}" x2="${svgW - padR}" y2="${meanY.toFixed(1)}" style="stroke:#C82333;"></line>
-      <rect x="${padL + 6}" y="${Math.max(4, meanY - 22).toFixed(1)}" width="138" height="17" rx="4" fill="#FDE6A8" stroke="#22281E" stroke-width="1.2"></rect>
-      <text x="${padL + 75}" y="${Math.max(16, meanY - 10.5).toFixed(1)}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="9" font-weight="700" fill="#22281E">
+      <rect x="${padL + 6}" y="${Math.max(4, padT - 14).toFixed(1)}" width="138" height="17" rx="4" fill="#FDE6A8" stroke="#22281E" stroke-width="1.2"></rect>
+      <text x="${padL + 75}" y="${Math.max(16, padT - 2.5).toFixed(1)}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="9" font-weight="700" fill="#22281E">
         Média: ${escapeHtml(formatCurrencyCompact(mediaCentavos))}
       </text>
     </g>
@@ -1156,6 +1179,7 @@ export function renderMunicipioStackedChart(
           <span class="chart-legend__item"><span class="chart-legend__dot chart-legend__dot--gold"></span>Outros Pagamentos</span>
           <span class="chart-legend__item"><span class="chart-legend__dot chart-legend__dot--red"></span>Média mensal (${escapeHtml(formatCurrencyCompact(mediaCentavos))})</span>
         </div>
+        <span class="chart-legend__item" style="font-family:var(--font-mono); font-size:10px; color:var(--color-text-muted);">Valores em ${escapeHtml(unitLabel)}</span>
       </div>
       <svg class="chart-svg" viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="Evolução mensal empilhada por modalidade com linha de média mensal">
         ${gridLines}
