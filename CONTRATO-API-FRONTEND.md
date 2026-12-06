@@ -2,7 +2,7 @@
 
 Este documento consolida **tudo o que o back-end Java + SQLite entrega pronto** para o time ou agente de front-end desenhar a interface, escolher telas e integrar os dados sem precisar inspecionar o código Java.
 
-- **Estado do back-end:** Concluído e validado (`f1355fb`, 26/26 testes aprovados, base local conferida com 452.922 lançamentos em 552 competências de jan/2004 a dez/2026).
+- **Estado do back-end:** Concluído e validado (`e1c3c1b`, 27/27 testes aprovados, esquema SQLite v5 com índices de expressão para busca instantânea em 452.922 lançamentos de jan/2004 a dez/2026).
 - **Base URL padrão:** `http://127.0.0.1:8765`
 - **Banco local padrão:** `Projeto FNS Repasses/dados/fns-repasses.sqlite` (leitura 100% offline; internet usada somente ao disparar atualização).
 - **Documentação complementar:** [Status do projeto](status.md) · [README do back-end](Projeto%20FNS%20Repasses/README.md) · [Passagem técnica](Time%20Backend/Passagem%20do%20Projeto.md)
@@ -48,7 +48,7 @@ Suba o JAR normalmente (`java -jar target/fns-repasses.jar servir --intervalo-mi
 | --- | --- | --- |
 | Saúde e disponibilidade | `GET /api/saude` | Indicador de conexão com o serviço local |
 | Inventário de fontes e cobertura global | `GET /api/fontes`, `GET /api/cobertura` | Painel de transparência, badges de período coberto, data da última sincronização e aviso de cobertura parcial da CGU |
-| Filtros dinâmicos | `GET /api/opcoes` | Seletores de 102 municípios + Fundo Estadual (`AL`), modalidades, blocos (históricos e atuais) e tipos de repasse contextualizados ao período |
+| Filtros dinâmicos | `GET /api/opcoes` | Seletores de 102 municípios + Fundo Estadual (`AL`), modalidades, blocos, grupos/componentes, ações (código + nome), tipos de repasse e esferas administrativas contextualizados ao recorte |
 | KPIs / Cartões de totais | `GET /api/totais` | Quantidade, valor bruto, descontos e valor líquido exatos em centavos para qualquer recorte |
 | Evolução temporal e classificação | `GET /api/resumo` | Gráficos de linha/barra por mês, distribuição por modalidade, bloco e tipo de repasse, e drill-down para lançamentos |
 | Ranking e mapa de Alagoas | `GET /api/resumo/municipios` | Ranking de municípios + Fundo Estadual e mapa coroplético de Alagoas em uma única requisição |
@@ -98,7 +98,18 @@ Aceitos em `GET /api/repasses`, `GET /api/repasses/exportar.csv`, `GET /api/resu
 | `tipoConsulta` | `2` ou `3` | **Sim** | `2` = Fundo a Fundo, `3` = Outros Pagamentos. Omitido = ambas |
 | `bloco` | string | **Sim** | Nome do bloco (insensível a acentos/maiúsculas) |
 | `tipoRepasse` | string | **Sim** | Tipo de repasse (ex. `MUNICIPAL`, `ESTADUAL`, `OUTROS`) |
-| `busca` | string | Não | Busca textual (entidade, CPF/CNPJ, ordem bancária, ação, processo, município, bloco ou tipo) |
+| `componente` (ou alias `grupo`) | string | **Sim** | Grupo / Componente do FNS (insensível a acentos/maiúsculas, ex. `ATENÇÃO PRIMÁRIA`, `VIGILÂNCIA EM SAÚDE`) |
+| `acao` | string | **Sim** | Ação detalhada pelo **nome** (insensível a acentos/maiúsculas) ou pelo **código numérico** (`codigoAcao`, ex. `62113`) |
+| `documento` (ou alias `cpfCnpj`) | string | **Sim** | CPF, CNPJ ou UG da entidade beneficiária (aceita com ou sem pontuação `.` `/` `-`) |
+| `entidade` | string | Não | Busca parcial pelo nome/razão social da entidade beneficiária (insensível a acentos/maiúsculas) |
+| `esfera` | string | **Sim** | Esfera administrativa (`MUNICIPAL`, `ESTADUAL`, `PRIVADA`, `PARTICULAR`, `FEDERAL`) |
+| `processo` | string | **Sim** | Número do processo (aceita formatado `25000.097442/2025-58` ou só dígitos `25000097442202558`) |
+| `proposta` | string | **Sim** | Número da proposta/subprojeto (aceita com ou sem pontuação) |
+| `portaria` | string | **Sim** | Número exato da portaria (ex. `6824` ou `3214/2009`) |
+| `ordemBancaria` | string | **Sim** | Número da ordem bancária (ex. `805483`, `024107` ou `B81049`; insensível a maiúsculas) |
+| `dataObDe` | `AAAA-MM-DD` | Não | Data inicial inclusiva da Ordem Bancária (`dataOrdemBancaria`) |
+| `dataObAte` | `AAAA-MM-DD` | Não | Data final inclusiva da Ordem Bancária (`dataOrdemBancaria`) |
+| `busca` | string | Não | Busca textual livre em qualquer campo (entidade, CPF/CNPJ, OB, ação, processo, município, bloco ou tipo) |
 
 **Regra de combinação:** múltiplos valores do mesmo parâmetro funcionam como **OU** (`tipoConsulta=2&tipoConsulta=3`); parâmetros diferentes funcionam como **E**. Parâmetros vazios ou desconhecidos retornam HTTP `400`.
 
@@ -175,7 +186,7 @@ Inventário completo de todas as fontes disponíveis no SQLite local (FNS mensal
 ### 5.2 Opções e Cobertura
 
 #### `GET /api/opcoes`
-Aceita todos os **filtros comuns** para contextualizar `blocos` e `tiposRepasse` ao recorte. `municipios` (102 do IBGE), `fundoEstadual` e `tiposConsulta` vêm sempre completos.
+Aceita todos os **filtros comuns** para contextualizar `blocos`, `tiposRepasse`, `componentes` (grupos), `acoes` e `esferas` ao recorte. `municipios` (102 do IBGE), `fundoEstadual` e `tiposConsulta` vêm sempre completos.
 ```json
 {
   "fundoEstadual": { "codigo": "AL", "nome": "Fundo Estadual de Saúde de Alagoas" },
@@ -191,7 +202,16 @@ Aceita todos os **filtros comuns** para contextualizar `blocos` e `tiposRepasse`
     "Manutenção das Ações e Serviços Públicos de Saúde",
     "Sem bloco informado pelo FNS"
   ],
-  "tiposRepasse": ["ESTADUAL", "MUNICIPAL", "OUTROS"]
+  "tiposRepasse": ["ESTADUAL", "MUNICIPAL", "OUTROS"],
+  "componentes": [
+    "ASSISTÊNCIA FARMACÊUTICA",
+    "ATENÇÃO PRIMÁRIA",
+    "VIGILÂNCIA EM SAÚDE"
+  ],
+  "acoes": [
+    { "codigo": "62113", "nome": "INCENTIVO FINANCEIRO AOS ESTADOS, DISTRITO FEDERAL E MUNICÍPIOS EXECUÇÃO AÇÕES VIGILÂNCIA SANITÁRIA" }
+  ],
+  "esferas": ["ESTADUAL", "FEDERAL", "MUNICIPAL", "PARTICULAR", "PRIVADA"]
 }
 ```
 
@@ -435,12 +455,20 @@ export interface MunicipioOpcao {
   nome: string;
 }
 
+export interface AcaoOpcao {
+  codigo: string | null;
+  nome: string;
+}
+
 export interface OpcoesResponse {
   fundoEstadual: MunicipioOpcao;
   municipios: MunicipioOpcao[];
   tiposConsulta: { id: TipoConsultaId; nome: string }[];
   blocos: string[];
   tiposRepasse: string[];
+  componentes: string[];
+  acoes: AcaoOpcao[];
+  esferas: string[];
 }
 
 export interface Totais {

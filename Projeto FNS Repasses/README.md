@@ -65,7 +65,7 @@ As 33 competências Fundo a Fundo reprocessadas nesta revisão já foram aplicad
 
 Para especificações completas, exemplos reais e tipos TypeScript voltados ao front-end, consulte o [Contrato da API para o Front-End](../CONTRATO-API-FRONTEND.md). Para desenvolvimento com front-end separado, use `servir --origem-permitida http://localhost:5173`.
 
-Repasses, resumo, totais e opções aceitam `de`, `ate`, `ano`, `mes` de 1 a 12, `municipio`, `tipoConsulta`, `bloco` e `tipoRepasse`. Repita `tipoConsulta`, `bloco` ou `tipoRepasse` para incluir vários valores na mesma consulta. Use o código IBGE ou o nome completo para `municipio`, e `municipio=AL` para o Fundo Estadual. Repasses aceitam `limite` de 1 a 500 e `deslocamento` a partir de zero.
+Repasses, resumo, totais, opções e exportação aceitam `de`, `ate`, `ano`, `mes` de 1 a 12, `municipio` (código IBGE, nome ou `AL`), `tipoConsulta`, `bloco`, `tipoRepasse`, `componente` (ou `grupo`), `acao` (nome ou código), `documento` (ou `cpfCnpj`), `entidade`, `esfera`, `processo`, `proposta`, `portaria`, `ordemBancaria`, `dataObDe`, `dataObAte` e `busca`. Os filtros categóricos e identificadores podem ser repetidos na mesma consulta. Repasses aceitam `limite` de 1 a 500, `deslocamento` a partir de zero, `ordenarPor` e `direcao`.
 
 ```bash
 curl 'http://127.0.0.1:8765/api/repasses?ano=2025&mes=7&municipio=AL&limite=10'
@@ -114,4 +114,4 @@ mkdir -p target/tmp
 ./mvnw -B -ntp -Djava.io.tmpdir=target/tmp test
 ```
 
-A suíte atual tem 26 testes. `./mvnw -B -ntp clean verify` passou cobrindo coleta, reconciliação, cobertura, busca, ordenação, detalhe por ID, ranking por município, exportação CSV, comparação, inventário de fontes e CORS local. [Contrato da API para o Front-End](../CONTRATO-API-FRONTEND.md) · [Evidências de validação](../Time%20Backend/Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega)
+A suíte atual tem 27 testes. `./mvnw -B -ntp clean verify` passou cobrindo coleta, reconciliação, cobertura, todos os filtros dedicados da Consulta Detalhada (bloco, grupo/componente, ação, CPF/CNPJ, entidade, esfera, processo, proposta, portaria, ordem bancária e faixa de data da OB), busca, ordenação, detalhe por ID, ranking por município, exportação CSV, comparação, inventário de fontes e CORS local. [Contrato da API para o Front-End](../CONTRATO-API-FRONTEND.md) · [Evidências de validação](../Time%20Backend/Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega)

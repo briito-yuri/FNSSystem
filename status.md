@@ -8,7 +8,7 @@ O FNS Repasses permite consultar, em um painel local, os pagamentos registrados 
 
 | Recurso | Situação | O que o usuário pode fazer |
 | --- | --- | --- |
-| Pesquisa | Disponível | Consultar todos de Alagoas, um município ou o Fundo Estadual. Combinar período, modalidade, bloco e tipo de repasse. |
+| Pesquisa | Disponível | Consultar todos de Alagoas, um município ou o Fundo Estadual. Combinar período, data da OB, modalidade, bloco, grupo/componente, ação, tipo de repasse, esfera, CPF/CNPJ/UG, entidade, processo, proposta, portaria, ordem bancária e busca textual. |
 | Indicadores e evolução mensal | Disponível | Conferir quantidade de pagamentos, valor bruto, descontos e valor líquido do recorte, com evolução por mês e classificação. Selecionar um indicador ou grupo abre diretamente os lançamentos correspondentes preservando os filtros ativos. |
 | Lista de pagamentos, busca e ordenação | Disponível | Paginar lançamentos com `id` estável, buscar texto (`busca`) e ordenar (`ordenarPor`, `direcao`), além de consultar um lançamento específico por `GET /api/repasses/{id}`. |
 | Ranking por município | Disponível | Agrupar totais por município e Fundo Estadual (`GET /api/resumo/municipios`) para rankings e mapas de Alagoas em uma única chamada. |
@@ -95,8 +95,8 @@ curl 'http://127.0.0.1:8765/api/totais?de=2004-01&ate=2004-01&tipoConsulta=2'
 
 | Verificação | Resultado |
 | --- | --- |
-| Build completo desta rodada (`f1355fb`) | 26 testes aprovados, zero falhas, erros ou testes ignorados. |
-| API em execução sobre uma cópia íntegra da base padrão | Todos os endpoints validados: `/api/fontes` (552 competências, 452.922 repasses, 2 anuais, 28 CGU), `/api/resumo/municipios` (103 entidades em jul/2025 FAF = R$ 417.938.695,18), `/api/repasses/{id}`, `busca`, `ordenarPor`/`direcao`, `/api/repasses/exportar.csv` (UTF-8 BOM), `/api/comparacao` (períodos e municípios) e CORS local (`--origem-permitida` + bloqueio `403` para origem externa). |
+| Build completo desta rodada (`e1c3c1b`) | 27 testes aprovados, zero falhas, erros ou testes ignorados. |
+| API em execução sobre uma cópia íntegra da base padrão (esquema v5) | Todos os endpoints e filtros dedicados validados em 452.922 lançamentos (`documento` 13 ms, `processo` 20 ms, `proposta` 3 ms, `portaria` 5 ms, `ordemBancaria` 8–15 ms, `componente`/`grupo`, `acao`, `entidade`, `esfera`, `dataObDe`/`dataObAte`), `/api/opcoes` com `componentes`/`acoes`/`esferas`, `/api/fontes`, `/api/resumo/municipios`, `/api/repasses/exportar.csv`, `/api/comparacao` e CORS local (`--origem-permitida`). |
 
 O trabalho usa a branch `feat/backend-fns`. Dados locais, arquivos baixados, caches e artefatos do build ficam fora do Git. [Histórico no GitHub](https://github.com/briito-yuri/FNSSystem/tree/feat/backend-fns)
 
