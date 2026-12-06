@@ -1,6 +1,6 @@
 # FNS Repasses
 
-Back-end local em Java para consultar pagamentos do Fundo Nacional de Saúde (FNS) em Alagoas, com os 102 municípios e o Fundo Estadual de Saúde. O aplicativo cria seu banco SQLite incorporado ao JAR.
+Back-end local em Java para consultar pagamentos do Fundo Nacional de Saúde (FNS) em Alagoas, com os 102 municípios e o Fundo Estadual de Saúde. O JAR inclui o suporte a SQLite e a aplicação grava o banco em um arquivo local.
 
 A versão atual consulta Fundo a Fundo (`2`) e Outros Pagamentos (`3`) pela fonte mensal do FNS e mantém tabelas distintas para os agregados anuais oficiais e para a série mensal alternativa da CGU. Após o FNS voltar a responder, a base local foi carregada de janeiro/2004 a dezembro/2026 (276 competências por modalidade). O importador CGU e a série anual continuam independentes. O banco e arquivos de dados locais são ignorados pelo Git; as instruções para reconstruir a base estão nesta página. Há uma divergência a reconciliar entre o agregado estadual FAF e a soma por entidade em jan/2004; veja [Continuidade do Projeto](../Time%20Backend/Continuidade%20do%20Projeto.md) antes de interpretar esse total estadual. [Levantamento técnico](../Time%20Backend/Levantamento%20T%C3%A9cnico.md)
 
@@ -63,7 +63,7 @@ curl 'http://127.0.0.1:8765/api/totais?de=2024&ate=2025-07&tipoConsulta=2&tipoCo
 curl -X POST 'http://127.0.0.1:8765/api/atualizacoes?de=2004&ate=2004-01&tipoConsulta=2&tipoConsulta=3'
 ```
 
-A interface local já está disponível em `http://127.0.0.1:8765/` quando a aplicação está em execução. Ela combina os filtros de período, município, modalidade, repasse e bloco, apresenta indicadores e evolução mensal, lista pagamentos com paginação, inicia a atualização do FNS e oferece impressão do relatório. Os agregados anuais do FNS e a série CGU permanecem em telas/rotas separadas dos pagamentos detalhados mensais. [Continuidade do projeto](../Time%20Backend/Continuidade%20do%20Projeto.md)
+A interface local abre em `http://127.0.0.1:8765/` quando a aplicação está em execução. Ela permite escolher todos de Alagoas, um município ou o Fundo Estadual e combinar essa seleção com filtros de período, modalidade, tipo de repasse e bloco. O painel apresenta indicadores, evolução mensal, pagamentos paginados com número de ordem bancária quando informado e atualização manual. A impressão usa as linhas carregadas na tela. Os agregados anuais do FNS e a série CGU estão disponíveis pelas rotas indicadas acima. [Continuidade do projeto](../Time%20Backend/Continuidade%20do%20Projeto.md)
 
 ## Origem dos dados
 
@@ -102,4 +102,4 @@ mkdir -p target/tmp
 ./mvnw -B -ntp -Djava.io.tmpdir=target/tmp test
 ```
 
-A suíte atual tem 13 testes. `./mvnw -B -ntp clean verify` passou após o ajuste para esfera ausente em entidades históricas.
+A suíte atual tem 18 testes. `./mvnw -B -ntp clean verify` passou após a revisão da inferência de esfera municipal para entidades históricas.
