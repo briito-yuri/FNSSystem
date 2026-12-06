@@ -556,6 +556,7 @@
 
   /* Corpo Mobile com respiro para Bottom Nav fixa */
   .app-folder-body {
+    z-index: auto;
     border-top: none;
     padding: 12px 14px calc(var(--mobile-nav-height) + 20px);
     gap: 12px;

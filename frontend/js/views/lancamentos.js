@@ -227,7 +227,7 @@ export async function renderLancamentosView(container, ctx) {
         </div>
       </div>
 
-      <aside id="lanc-detail-panel" class="tx-detail-panel neo-scroll ${lanc.detalheId && isMobileViewport() ? 'is-open' : ''}" aria-label="Detalhe do pagamento">
+      <aside id="lanc-detail-panel" class="tx-detail-panel ${lanc.detalheId && isMobileViewport() ? 'is-open' : ''}" aria-label="Detalhe do pagamento">
         <div class="tx-detail-header">
           <div class="tx-detail-header__kicker">DETALHE DO PAGAMENTO</div>
           <div class="tx-detail-header__title">Selecione um lançamento</div>
@@ -653,6 +653,9 @@ export async function loadAndRenderDetail(detailPanel, id, ctx, { openMobileDraw
           </div>
         </div>
 
+      </div>
+
+      <div class="tx-detail-footer">
         <button type="button" class="neo-btn neo-btn--gold neo-btn--block" data-detail-pdf-ob>
           ↓ Gerar PDF · Ficha da OB (PDF 05)
         </button>
