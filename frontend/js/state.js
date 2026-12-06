@@ -65,6 +65,7 @@ export const TIPOS_RELATORIO_PDF = Object.freeze([
   'comparativo',
   'municipio',
   'ficha-ob',
+  'completo',
 ]);
 
 export const PERIODO_PADRAO = Object.freeze({

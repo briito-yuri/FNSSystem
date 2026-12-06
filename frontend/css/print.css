@@ -1,11 +1,12 @@
 /* ==========================================================================
-   FNS Repasses (Alagoas) — Relatórios de PDFs · V3 (5 Modelos A4 Oficiais)
+   FNS Repasses (Alagoas) — Relatórios de PDFs · V4 (6 Modelos A4 Oficiais)
    Cobre:
      PDF 01 · Resumido (1 pág.)
      PDF 02 · Detalhado (Multi-pág. com thead repetido e break-inside: avoid)
      PDF 03 · Comparativo A × B (1 pág.)
      PDF 04 · Relatório do Município (Raio-X Municipal, 1 pág.)
      PDF 05 · Ficha do Pagamento / OB (Comprovante de Repasse, 1 pág.)
+     PDF 06 · Relatório Completo / Dossiê A4 (Multi-pág. completo)
    Suporta prévia em tela (.pdf-preview-stage) e impressão A4 (@media print).
    ========================================================================== */
 
@@ -536,7 +537,7 @@
   color: var(--color-text-muted);
 }
 
-/* Rodapé Discreto Comum aos 5 PDFs */
+/* Rodapé Discreto Comum aos 6 PDFs */
 .pdf-footer {
   margin-top: auto;
   padding: 9px 16px;
@@ -567,6 +568,142 @@
   font-size: 9px;
   font-weight: 800;
   color: var(--color-ink);
+}
+
+/* ── PDF 06 · Relatório Completo / Dossiê A4 (Relatórios de PDFs · V4) ──── */
+.pdf-dossier-scope {
+  padding: 10px 12px;
+  background: var(--color-bg);
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pdf-dossier-scope__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pdf-dossier-scope__title {
+  font-family: var(--font-display);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-navy);
+}
+
+.pdf-dossier-scope__badge {
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--color-navy);
+  color: var(--color-surface);
+  font-family: var(--font-display);
+  font-size: 8px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.pdf-dossier-scope__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 10px;
+}
+
+.pdf-dossier-scope__item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--color-ink);
+  min-width: 0;
+}
+
+.pdf-dossier-scope__item--ok {
+  color: var(--color-pos-text);
+  font-weight: 700;
+}
+
+.pdf-dossier-scope__num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  background: var(--color-navy);
+  color: var(--color-surface);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.pdf-dossier-scope__num--ok {
+  background: var(--color-pos);
+  color: var(--color-surface);
+}
+
+.pdf-dossier-scope__meta {
+  padding-top: 5px;
+  border-top: 1px dashed var(--color-tint-2);
+  font-size: 8.5px;
+  color: var(--color-text-muted);
+}
+
+.pdf-dossier-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: stretch;
+}
+
+.pdf-sazonal-pills {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.pdf-sazonal-pill {
+  padding: 4px 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--color-ink);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-sazonal-pill--pos {
+  background: var(--color-pos-soft);
+  border-color: var(--color-pos);
+  color: var(--color-pos-text);
+}
+
+.pdf-sazonal-pill--neg {
+  background: var(--color-neg-soft);
+  border-color: var(--color-neg);
+  color: var(--color-neg-text);
+}
+
+.pdf-dossier-more-note {
+  padding: 6px 9px;
+  background: var(--color-tint);
+  border-top: 1px dashed var(--color-tint-2);
+  font-size: 8.5px;
+  font-weight: 600;
+  color: var(--color-text-muted);
 }
 
 /* ── Regras Oficiais de Impressão (@media print) ────────────────────────── */
@@ -636,7 +773,8 @@
   .pdf-block,
   .pdf-section,
   .pdf-kpi-row,
-  .pdf-summary-box {
+  .pdf-summary-box,
+  .pdf-dossier-scope {
     break-inside: avoid;
     page-break-inside: avoid;
   }

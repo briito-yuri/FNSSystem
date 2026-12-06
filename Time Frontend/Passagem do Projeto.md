@@ -6,16 +6,16 @@ Documento de continuidade para retomar o desenvolvimento do **Time Frontend** em
 
 ### Entradas Consolidadas
 - **Back-End concluído e validado:** commit `e1c3c1b` / `2541802`, 27/27 testes passando, SQLite v5 com 452.922 lançamentos (`jan/2004`–`dez/2026`), contrato documentado em [CONTRATO-API-FRONTEND.md](../CONTRATO-API-FRONTEND.md).
-- **Design finalizado e aprovado:** 4 folhas oficiais em [FNS Repasses.figcraft](../Team%20de%20Design/Figcraft/FNS%20Repasses.figcraft) — `V7.1.6` Desktop (7 telas `01`–`07`), `V7.1.6` Mobile (8 telas `M01`–`M08`), `V7.1.3 · Animações` (3 pranchas) e **`Relatórios de PDFs · V3`** (5 modelos A4 limpos: `PDF 01 · Resumido`, `PDF 02 · Detalhado`, `PDF 03 · Comparativo A × B`, `PDF 04 · Relatório do Município` e `PDF 05 · Ficha do Pagamento / OB`).
+- **Design finalizado e aprovado:** 4 folhas oficiais em [FNS Repasses.figcraft](../Team%20de%20Design/Figcraft/FNS%20Repasses.figcraft) — `V7.1.7` Desktop (7 telas `01`–`07` + botão `★ Relatório Completo`), `V7.1.7` Mobile (8 telas `M01`–`M08` + `★ Completo`), `V7.1.7 · Animações & Controles` (4 pranchas `A01`–`A04`: Logo YH, Bandeira AL, Micro-interações e **Selects Customizados, Seletor de Período & Barras de Rolagem Neo-Pop**) e **`Relatórios de PDFs · V4`** (6 modelos A4 limpos: `PDF 01 · Resumido`, `PDF 02 · Detalhado`, `PDF 03 · Comparativo A × B`, `PDF 04 · Relatório do Município`, `PDF 05 · Ficha do Pagamento / OB` e **`PDF 06 · Relatório Completo / Dossiê A4`**).
 
-### Status das Frentes (Entrega Concluída e Validada)
+### Status das Frentes (Entrega V7.1.7 + PDFs V4 Concluída e Validada)
 
 | Frente | Responsável | Status | Entregas |
 | --- | --- | --- | --- |
-| **Estrutura do Time + Camada de Dados/API + Gráficos & PDFs** | `arquiteto-frontend` | **Concluída** | Documentação de `Time Frontend/`, `frontend/js/api.js`, `formatters.js`, `state.js`, `charts.js`, `reports-pdf.js` (5 modelos A4 V3) e `frontend/dev-server.py` |
-| **UI, Design System & Animações (`V7.1.6` + `V7.1.3` + `PDFs V3`)** | `engenheiro-design-system` | **Concluída** | `frontend/css/{tokens,base,layout,components,animations,print}.css`, `frontend/assets/logo/*` e `Time Frontend/UI e Design System/catalogo-classes.md` |
-| **Especificação FigCraft, Mapa AL & Telas (`V7.1.6`)** | `engenheiro-telas` | **Concluída** | `Time Frontend/Telas e Integracao/spec-v716.md`, `frontend/js/alagoas-map-data.js` (21 polígonos reais + 102 municípios), `frontend/index.html`, `app.js` e 6 views (`visao-geral`, `municipio`, `lancamentos`, `comparativo`, `fontes-pdf`, `modais`) |
-| **QA & Fidelidade Visual** | `qa-frontend` | **Aprovada 100%** | 14/14 rotas HTTP 200 via proxy sobre a base real (452.922 lançamentos), 0 erros de console/rede em 92 chamadas, Mobile `390×844` sem overflow nas 5 abas, correções cirúrgicas aplicadas e 10 evidências visuais em [relatorio-qa.md](QA%20e%20Fidelidade/relatorio-qa.md) |
+| **Estrutura do Time + Camada de Dados/API + Gráficos & 6 PDFs V4** | `arquiteto-frontend` | **Concluída** | Documentação de `Time Frontend/`, `frontend/js/api.js`, `formatters.js`, `state.js`, `charts.js`, `reports-pdf.js` (**6 modelos A4 V4** com download direto `.pdf` em 1 clique) e `frontend/dev-server.py` (com proxy `/api/*` + gerador offline `POST /local/gerar-pdf`) |
+| **UI, Design System, Animações & Controles `A04` (`V7.1.7`)** | `engenheiro-design-system` | **Concluída** | `frontend/css/{tokens,base,layout,components,animations,print}.css`, `frontend/js/neo-controls.js` (selects customizados com busca, seletor de período `4×3`, scrollbars Neo-Pop e `::selection`), `frontend/assets/logo/*` e `catalogo-classes.md` |
+| **Mapa IBGE 102 Municípios & Telas (`V7.1.7`)** | `engenheiro-telas` | **Concluída** | `frontend/js/alagoas-map-data.js` (**malha oficial IBGE com todos os 102 municípios reais de Alagoas**, 100% offline, `AL ≠ Maceió`), `frontend/index.html`, `app.js` e 6 views com botões `★ Relatório Completo` e download direto de PDF |
+| **QA, PDFs Reais & Fidelidade Visual** | `qa-frontend` | **Aprovada 100%** | 14/14 rotas HTTP 200, **6/6 arquivos `.pdf` reais gerados e validados** (`%PDF-1.4`, 1 pág. A4 exata nos modelos `01`/`03`/`04`/`05`, multi-página com `thead` repetido em `02`/`06`), 0 erros de console/rede, Mobile `390×844` sem overflow (`390 === 390`) e evidências em [QA e Fidelidade](QA%20e%20Fidelidade/evidencias) |
 
 ## Decisões Arquiteturais Registradas
 

@@ -28,6 +28,10 @@ import {
   safeText,
 } from '../formatters.js';
 import {
+  enhanceNeoPeriodPickers,
+  enhanceNeoSelects,
+} from '../neo-controls.js';
+import {
   abrirCardMes,
   contarFiltrosAvancadosAtivos,
   drillDownParaLancamentos,
@@ -236,6 +240,8 @@ export async function renderVisaoGeralView(container, ctx) {
   `;
 
   bindTopControls(container, ctx);
+  enhanceNeoSelects?.(container);
+  enhanceNeoPeriodPickers?.(container);
 
   const contentEl = container.querySelector('#vg-content');
   renderLoadingSkeleton(contentEl);
@@ -355,6 +361,14 @@ export async function renderVisaoGeralView(container, ctx) {
           <article class="kpi-card kpi-card--hero">
             <div class="kpi-card__top">
               <span class="kpi-card__kicker">TOTAL LÍQUIDO · ${escapeHtml(periodoTexto.toUpperCase())} · ${escapeHtml(modalidadeTexto.toUpperCase())}</span>
+              <button
+                type="button"
+                class="neo-btn neo-btn--sm neo-btn--gold"
+                data-vg-pdf-completo
+                title="Baixar Dossiê Completo em PDF A4 (gráficos, rankings, blocos e lançamentos)"
+              >
+                ★ Relatório Completo
+              </button>
             </div>
             <div class="kpi-card__value tabular-nums">${escapeHtml(formatCurrencyFromCentavos(liq))}</div>
             <div class="kpi-card__badges">
@@ -652,12 +666,18 @@ function bindTopControls(container, ctx) {
     setFiltrosAvancadosAberto(true);
   });
 
-  container.querySelector('[data-vg-pdf-resumido]')?.addEventListener('click', () => {
-    ctx.openPdf('resumido', lastOverviewSnapshot || { filtros: getState().filtrosGlobais });
+  const pdfResumidoBtn = container.querySelector('[data-vg-pdf-resumido]');
+  pdfResumidoBtn?.addEventListener('click', () => {
+    ctx.downloadPdf('resumido', lastOverviewSnapshot || { filtros: getState().filtrosGlobais }, pdfResumidoBtn);
   });
 }
 
 function bindContentEvents(contentEl, ctx, { filtros }) {
+  const pdfCompletoBtn = contentEl.querySelector('[data-vg-pdf-completo]');
+  pdfCompletoBtn?.addEventListener('click', () => {
+    ctx.downloadPdf('completo', lastOverviewSnapshot || { filtros: getState().filtrosGlobais }, pdfCompletoBtn);
+  });
+
   contentEl.querySelector('[data-vg-go-sync]')?.addEventListener('click', () => {
     setAbaAtiva('fontes');
   });

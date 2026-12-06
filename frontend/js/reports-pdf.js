@@ -1,5 +1,5 @@
 /**
- * Motor Modular dos 5 Relatórios PDF A4 Oficiais — Relatórios de PDFs · V3
+ * Motor Modular dos 6 Relatórios PDF A4 Oficiais — Relatórios de PDFs · V4
  * FNS Repasses (Alagoas)
  *
  * Modelos suportados:
@@ -8,6 +8,7 @@
  * - 'comparativo' -> PDF 03 · Comparativo A × B
  * - 'municipio'   -> PDF 04 · Relatório do Município (Raio-X Municipal, 1 de 102, nunca AL)
  * - 'ficha-ob'    -> PDF 05 · Ficha do Pagamento / OB (Comprovante de Repasse)
+ * - 'completo'    -> PDF 06 · Relatório Completo / Dossiê A4 (Multi-página: Município ou Estado)
  *
  * Regras invioláveis:
  * - Interface 100% limpa (sem caixas técnicas de Procedência/CGU ou Regras de Segurança).
@@ -62,6 +63,7 @@ const LOGO_CLARA = 'assets/logo/logo-yh-clara.svg';
 const LOGO_ESCURA = 'assets/logo/logo-yh-escura.svg';
 const SEM_BLOCO_LABEL = 'Sem bloco informado pelo FNS';
 const PDF_DETAILED_MAX_ROWS = 2000;
+const PDF_DOSSIER_MAX_ROWS = 250;
 const PDF_PAGE_SIZE = 500;
 
 const MODEL_META = Object.freeze({
@@ -94,6 +96,12 @@ const MODEL_META = Object.freeze({
     title: 'Comprovante de Repasse — Ordem Bancária',
     modalTitle: 'PDF 05 · Ficha do Pagamento / OB (A4)',
     footerTag: 'Ficha do Pagamento / OB',
+  },
+  completo: {
+    kicker: '★ RELATÓRIO COMPLETO · DOSSIÊ A4',
+    title: 'Dossiê Completo de Repasses FNS',
+    modalTitle: 'PDF 06 · Relatório Completo — Dossiê A4',
+    footerTag: 'Relatório Completo A4',
   },
 });
 
@@ -177,6 +185,7 @@ function buildPdfFilename(tipo, subtitle = '') {
     comparativo: 'fns-comparativo',
     municipio: 'fns-municipio',
     'ficha-ob': 'fns-ficha-ob',
+    completo: 'fns-relatorio-completo',
   }[tipo] || 'fns-relatorio';
   return slug ? `${prefix}-${slug}.pdf` : `${prefix}.pdf`;
 }
@@ -196,7 +205,7 @@ async function downloadRenderedPdf({ html, tipo, filename, buttonEl = null }) {
       body: JSON.stringify({
         html,
         filename: filename || buildPdfFilename(tipo),
-        singlePage: tipo !== 'detalhado',
+        singlePage: tipo !== 'detalhado' && tipo !== 'completo',
       }),
     });
 
@@ -264,7 +273,7 @@ function renderModalShell(backdrop, { title, subtitle = '', ready = false, bodyH
           >✕</button>
         </div>
       </div>
-      <div class="neo-modal__body" style="background: var(--color-page-bg); align-items: center;" data-pdf-preview-body>
+      <div class="neo-modal__body neo-scroll" style="background: var(--color-page-bg); align-items: center;" data-pdf-preview-body>
         ${bodyHtml}
       </div>
     </div>
@@ -1595,13 +1604,556 @@ async function generatePdfFichaOb(context, signal) {
   return { html, subtitle: `OB ${obNumero} · ${compExtenso}` };
 }
 
+async function generatePdfCompleto(context, signal, onProgress) {
+  const st = getState();
+  const baseFiltros = context.filtros || getFiltrosParaApi(st.filtrosGlobais);
+
+  // Detecta se o dossiê é de um Município específico (≠ 'AL') ou do Estado / Recorte Geral
+  const explicitCod = String(context.codigoMunicipio || context.codigoIbge || '').trim();
+  const filterCod = String(baseFiltros.municipio || '').trim();
+  const rawMunCod =
+    explicitCod && explicitCod.toUpperCase() !== CODIGO_FUNDO_ESTADUAL
+      ? explicitCod
+      : filterCod && filterCod.toUpperCase() !== CODIGO_FUNDO_ESTADUAL
+        ? filterCod
+        : '';
+
+  const isMunicipioMode = Boolean(rawMunCod && getMunicipioAlagoas(rawMunCod));
+  const munInfo = isMunicipioMode ? getMunicipioAlagoas(rawMunCod) : null;
+  const nomeMun = munInfo?.nome || context.nomeMunicipio || rawMunCod;
+  const meso = munInfo?.mesorregiao || 'Alagoas';
+
+  const filtros = isMunicipioMode
+    ? { ...baseFiltros, municipio: rawMunCod }
+    : { ...baseFiltros };
+  const filtrosSemMun = { ...baseFiltros };
+  delete filtrosSemMun.municipio;
+
+  onProgress?.('Consolidando totais, série mensal e cobertura do dossiê...');
+
+  // Verificação silenciosa de cobertura ANTES das páginas
+  const [coberturaAntes, totais, resumo, todosDestinos] = await Promise.all([
+    getCoberturaRecorte(filtros, { signal }),
+    getTotais(filtros, { signal }),
+    getResumo(filtros, { signal }),
+    getResumoMunicipios(isMunicipioMode ? filtrosSemMun : filtros, { signal }),
+  ]);
+
+  const totalEsperado = intCentavos(totais?.quantidade);
+  const maxRows = Math.max(50, Number(context.maxRows) || PDF_DOSSIER_MAX_ROWS);
+  const alvoLinhas = Math.min(totalEsperado, maxRows);
+
+  onProgress?.(`Carregando relação de lançamentos (${formatInteger(alvoLinhas)} registros)...`);
+  const paginaRepasses =
+    alvoLinhas > 0
+      ? await getRepasses(
+          {
+            ...filtros,
+            ordenarPor: context.ordenarPor || 'liquido',
+            direcao: context.direcao || 'desc',
+            limite: Math.min(PDF_PAGE_SIZE, alvoLinhas),
+            deslocamento: 0,
+          },
+          { signal }
+        )
+      : { itens: [], total: 0 };
+
+  // Verificação silenciosa de cobertura DEPOIS das páginas
+  const coberturaDepois = await getCoberturaRecorte(filtros, { signal });
+  const baseMudouDuranteGeracao =
+    coverageSignature(coberturaAntes) !== coverageSignature(coberturaDepois);
+
+  const emitidoEm = nowFormatted();
+  const meta = MODEL_META.completo;
+  const periodoTxt = formatPeriodoPorExtenso(filtros.de, filtros.ate);
+  const modTxt = formatModalidade(filtros.tipoConsulta);
+
+  const liqTotal = intCentavos(totais?.liquidoCentavos);
+  const brutoTotal =
+    totais?.brutoCentavos !== null && totais?.brutoCentavos !== undefined
+      ? intCentavos(totais.brutoCentavos)
+      : null;
+  const descTotal =
+    totais?.descontoCentavos !== null && totais?.descontoCentavos !== undefined
+      ? intCentavos(totais.descontoCentavos)
+      : null;
+  const qtdTotal = totalEsperado;
+  const ticketMedio = qtdTotal > 0 ? Math.round(liqTotal / qtdTotal) : null;
+  const pctPreservacao = brutoTotal && brutoTotal > 0 ? (liqTotal / brutoTotal) * 100 : null;
+  const pctDesconto =
+    brutoTotal && brutoTotal > 0 && descTotal !== null ? (descTotal / brutoTotal) * 100 : null;
+
+  const serieMensal = groupResumoByMonth(resumo || []);
+  const fafTotal = serieMensal.reduce((acc, s) => acc + s.fafCentavos, 0);
+  const outTotal = serieMensal.reduce((acc, s) => acc + s.outrosCentavos, 0);
+
+  // Sazonalidade mês a mês (maior alta e maior queda em %)
+  let maiorAlta = null;
+  let maiorQueda = null;
+  for (let i = 1; i < serieMensal.length; i += 1) {
+    const prev = serieMensal[i - 1];
+    const curr = serieMensal[i];
+    if (prev.liquidoCentavos > 0) {
+      const pct = ((curr.liquidoCentavos - prev.liquidoCentavos) / prev.liquidoCentavos) * 100;
+      const entry = { label: formatCompetenciaCurta(curr.competencia), pct };
+      if (!maiorAlta || pct > maiorAlta.pct) maiorAlta = entry;
+      if (!maiorQueda || pct < maiorQueda.pct) maiorQueda = entry;
+    }
+  }
+  const picoMes = [...serieMensal].sort((a, b) => b.liquidoCentavos - a.liquidoCentavos)[0] || null;
+  const menorMes = [...serieMensal].sort((a, b) => a.liquidoCentavos - b.liquidoCentavos)[0] || null;
+
+  // Blocos e Componentes SUS + Top 5 Ações
+  const blocos = groupResumoByBloco(resumo || []);
+  const itensRepasses = Array.isArray(paginaRepasses?.itens) ? paginaRepasses.itens : [];
+  const compMap = new Map();
+  const acaoMap = new Map();
+
+  for (const row of itensRepasses) {
+    const rep = row.repasse || {};
+    const det = rep.detalhes || {};
+    const liq = intCentavos(rep.liquidoCentavos);
+
+    const compNome = safeText(det.componente || det.grupo || rep.bloco, SEM_BLOCO_LABEL);
+    const curComp = compMap.get(compNome) || { nome: compNome, liquidoCentavos: 0, quantidade: 0 };
+    curComp.liquidoCentavos += liq;
+    curComp.quantidade += 1;
+    compMap.set(compNome, curComp);
+
+    const acaoNome = safeText(det.acao, '');
+    if (acaoNome) {
+      const codAcao = safeText(det.codigoAcao, '');
+      const labelAcao = codAcao ? `${codAcao} — ${acaoNome}` : acaoNome;
+      acaoMap.set(labelAcao, (acaoMap.get(labelAcao) || 0) + liq);
+    }
+  }
+
+  const categoriasBase =
+    isMunicipioMode && compMap.size > 0
+      ? [...compMap.values()].sort((a, b) => b.liquidoCentavos - a.liquidoCentavos)
+      : blocos.map((b) => ({ nome: b.bloco, liquidoCentavos: b.liquidoCentavos, quantidade: b.quantidade }));
+
+  const catPrincipais = categoriasBase.filter((c) => c.nome !== SEM_BLOCO_LABEL).slice(0, 5);
+  const semBlocoCat =
+    blocos.find((b) => b.bloco === SEM_BLOCO_LABEL) ||
+    categoriasBase.find((c) => c.nome === SEM_BLOCO_LABEL) ||
+    null;
+  const totalCatRef = Math.max(1, categoriasBase.reduce((s, c) => s + c.liquidoCentavos, 0));
+  const maxCatVal = Math.max(1, ...catPrincipais.map((c) => c.liquidoCentavos));
+
+  const categoriasHtml = catPrincipais
+    .map((c) => {
+      const pct = (c.liquidoCentavos / totalCatRef) * 100;
+      const w = Math.max(4, Math.min(100, (c.liquidoCentavos / maxCatVal) * 100));
+      return `
+        <div style="margin-bottom:5px;">
+          <div style="display:flex; justify-content:space-between; gap:6px; font-size:8px; margin-bottom:2px;">
+            <span style="font-weight:700; color:#22281E;">${escapeHtml(c.nome.slice(0, 42))}${c.nome.length > 42 ? '…' : ''}</span>
+            <span class="tabular-nums" style="white-space:nowrap;">${escapeHtml(formatPercent(pct))} · <strong>${escapeHtml(formatCurrencyCompact(c.liquidoCentavos))}</strong></span>
+          </div>
+          <div style="height:5.5px; background:#EEE7D6; border:1px solid #22281E; border-radius:3px; overflow:hidden;">
+            <div style="width:${w.toFixed(1)}%; height:100%; background:#1D70B8;"></div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  const semBlocoHtml = semBlocoCat
+    ? `
+      <div style="margin-top:5px; background:#F9EFC7; padding:5px 7px; border:1.1px solid #22281E; border-radius:4px; font-size:8px;">
+        <strong>CÓD. 0 · ${escapeHtml(SEM_BLOCO_LABEL)}:</strong>
+        ${escapeHtml(formatInteger(semBlocoCat.quantidade))} lanç. ·
+        <strong>${escapeHtml(formatCurrencyCompact(semBlocoCat.liquidoCentavos))}</strong>
+      </div>
+    `
+    : '';
+
+  const sazonalidadePillsHtml =
+    maiorAlta || maiorQueda
+      ? `
+        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:7px;">
+          ${
+            maiorAlta && maiorAlta.pct > 0
+              ? `<span style="padding:2px 7px; border-radius:4px; background:#E1F2E3; border:1px solid #3B8744; color:#1E5625; font-family:Liberation Mono,monospace; font-size:8px; font-weight:700;">
+                  ▲ Alta: ${escapeHtml(maiorAlta.label)} (${escapeHtml(formatPercent(maiorAlta.pct, { signed: true }))})
+                </span>`
+              : ''
+          }
+          ${
+            maiorQueda && maiorQueda.pct < 0
+              ? `<span style="padding:2px 7px; border-radius:4px; background:#FCE4E4; border:1px solid #C82333; color:#9B1C26; font-family:Liberation Mono,monospace; font-size:8px; font-weight:700;">
+                  ▼ Queda: ${escapeHtml(maiorQueda.label)} (${escapeHtml(formatPercent(maiorQueda.pct, { signed: true }))})
+                </span>`
+              : ''
+          }
+        </div>
+      `
+      : '';
+
+  // Ranking Estadual ou Comparativo Municipal (AL ≠ Maceió)
+  const destinosArr = Array.isArray(todosDestinos) ? todosDestinos : [];
+  const apenas102 = destinosArr.filter(
+    (m) => String(m.codigoMunicipio).toUpperCase() !== CODIGO_FUNDO_ESTADUAL
+  );
+  const totalMunicipalAl = apenas102.reduce((acc, m) => acc + intCentavos(m.liquidoCentavos), 0);
+  const media102 = apenas102.length > 0 ? Math.round(totalMunicipalAl / 102) : 0;
+  const posIdx = isMunicipioMode
+    ? apenas102.findIndex((m) => String(m.codigoMunicipio) === rawMunCod)
+    : -1;
+  const posicaoTxt = posIdx >= 0 ? `#${posIdx + 1} de 102 mun.` : '—';
+  const pctMunicipal = totalMunicipalAl > 0 ? (liqTotal / totalMunicipalAl) * 100 : 0;
+
+  let secaoDestaqueHtml = '';
+  if (isMunicipioMode) {
+    const top5Acoes = [...acaoMap.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+    const maxAcao = Math.max(1, ...top5Acoes.map(([, v]) => v));
+    const liderRef =
+      apenas102[0] && String(apenas102[0].codigoMunicipio) !== rawMunCod
+        ? { label: `${apenas102[0].municipio} (#1)`, val: intCentavos(apenas102[0].liquidoCentavos) }
+        : apenas102[1]
+          ? { label: `${apenas102[1].municipio} (#2)`, val: intCentavos(apenas102[1].liquidoCentavos) }
+          : null;
+    const maxBench = Math.max(1, liqTotal, liderRef?.val || 0, media102);
+
+    secaoDestaqueHtml = `
+      <div class="pdf-two-col pdf-two-col--equal pdf-block">
+        <section class="pdf-section">
+          <div class="pdf-section__head pdf-section__head--tint">
+            <div class="pdf-section__title">03 · Top 5 Ações em ${escapeHtml(nomeMun)}</div>
+          </div>
+          <div class="pdf-section__body">
+            ${
+              top5Acoes
+                .map(([nome, val], idx) => {
+                  const aw = Math.max(4, Math.min(100, (val / maxAcao) * 100));
+                  return `
+                    <div style="margin-bottom:5px;">
+                      <div style="display:flex; justify-content:space-between; gap:6px; font-size:8px; margin-bottom:2px;">
+                        <span><strong>0${idx + 1}.</strong> ${escapeHtml(nome.slice(0, 44))}${nome.length > 44 ? '…' : ''}</span>
+                        <strong class="tabular-nums" style="white-space:nowrap;">${escapeHtml(formatCurrencyCompact(val))}</strong>
+                      </div>
+                      <div style="height:5px; background:#EEE7D6; border:1px solid #22281E; border-radius:3px; overflow:hidden;">
+                        <div style="width:${aw.toFixed(1)}%; height:100%; background:#DEB03C;"></div>
+                      </div>
+                    </div>
+                  `;
+                })
+                .join('') || '<div style="font-size:8.5px; color:#525A4C;">Sem ações detalhadas neste recorte.</div>'
+            }
+          </div>
+        </section>
+
+        <section class="pdf-section">
+          <div class="pdf-section__head pdf-section__head--tint">
+            <div class="pdf-section__title">04 · Comparativo Estadual (102 Municípios)</div>
+          </div>
+          <div class="pdf-section__body">
+            <div class="pdf-note-box">
+              <strong>Apenas esfera municipal:</strong> o Fundo Estadual de Saúde (AL) não entra na média nem no ranking dos 102 municípios.
+            </div>
+            <div style="display:flex; flex-direction:column; gap:6px; font-size:8.2px; margin-top:4px;">
+              <div style="display:grid; grid-template-columns:100px 1fr auto; align-items:center; gap:6px;">
+                <strong>${escapeHtml(nomeMun)} (${escapeHtml(posIdx >= 0 ? `#${posIdx + 1}` : '—')})</strong>
+                <div style="height:6px; background:#EEE7D6; border:1px solid #22281E; border-radius:3px; overflow:hidden;">
+                  <div style="width:${Math.max(4, (liqTotal / maxBench) * 100).toFixed(1)}%; height:100%; background:#DEB03C;"></div>
+                </div>
+                <strong class="tabular-nums">${escapeHtml(formatCurrencyCompact(liqTotal))}</strong>
+              </div>
+              ${
+                liderRef
+                  ? `
+                <div style="display:grid; grid-template-columns:100px 1fr auto; align-items:center; gap:6px;">
+                  <span>${escapeHtml(liderRef.label)}</span>
+                  <div style="height:6px; background:#EEE7D6; border:1px solid #22281E; border-radius:3px; overflow:hidden;">
+                    <div style="width:${Math.max(4, (liderRef.val / maxBench) * 100).toFixed(1)}%; height:100%; background:#1D70B8;"></div>
+                  </div>
+                  <span class="tabular-nums">${escapeHtml(formatCurrencyCompact(liderRef.val))}</span>
+                </div>
+              `
+                  : ''
+              }
+              <div style="display:grid; grid-template-columns:100px 1fr auto; align-items:center; gap:6px;">
+                <span>Média dos 102 mun.</span>
+                <div style="height:6px; background:#EEE7D6; border:1px solid #22281E; border-radius:3px; overflow:hidden;">
+                  <div style="width:${Math.max(4, (media102 / maxBench) * 100).toFixed(1)}%; height:100%; background:#142B5B;"></div>
+                </div>
+                <span class="tabular-nums">${escapeHtml(formatCurrencyCompact(media102))}</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    `;
+  } else {
+    const top7 = destinosArr.slice(0, 7);
+    const top7Rows = top7
+      .map((m, idx) => {
+        const isState = String(m.codigoMunicipio).toUpperCase() === CODIGO_FUNDO_ESTADUAL;
+        const pct = liqTotal > 0 ? (intCentavos(m.liquidoCentavos) / liqTotal) * 100 : 0;
+        return `
+          <tr class="${isState ? 'pdf-row--state' : ''}">
+            <td class="tabular-nums">#${String(idx + 1).padStart(2, '0')}</td>
+            <td>${escapeHtml(m.municipio)}${isState ? ' <em>(Separado de Maceió)</em>' : ''}</td>
+            <td class="tabular-nums">${escapeHtml(m.codigoMunicipio)}</td>
+            <td class="text-right tabular-nums">${escapeHtml(formatInteger(m.quantidade))}</td>
+            <td class="text-right tabular-nums"><strong>${escapeHtml(formatCurrencyFromCentavos(m.liquidoCentavos))}</strong></td>
+            <td class="text-right tabular-nums">${escapeHtml(formatPercent(pct))}</td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    secaoDestaqueHtml = `
+      <section class="pdf-section pdf-block">
+        <div class="pdf-section__head">
+          <div class="pdf-section__title">03 · Ranking de Destinos em Alagoas (Top 7 · AL ≠ Maceió)</div>
+          <div style="font-size:8px; font-weight:700; color:#E5BE57;">Fundo Estadual separado de Maceió (2704302)</div>
+        </div>
+        <div class="pdf-section__body">
+          <table class="pdf-table">
+            <thead>
+              <tr>
+                <th>Pos.</th>
+                <th>Destino</th>
+                <th>Código</th>
+                <th class="text-right">Lanç.</th>
+                <th class="text-right">Valor Líquido</th>
+                <th class="text-right">% Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${top7Rows || '<tr><td colspan="6">Sem destinos registrados neste recorte.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `;
+  }
+
+  // Tabela Completa de Lançamentos (multi-página com thead repetível)
+  const truncado = totalEsperado > itensRepasses.length;
+  let somaLiquidoListado = 0;
+
+  const lancRowsHtml = itensRepasses
+    .map((row) => {
+      const rep = row.repasse || {};
+      const det = rep.detalhes || {};
+      const isState = String(rep.codigoMunicipio).toUpperCase() === CODIGO_FUNDO_ESTADUAL;
+      const liq = intCentavos(rep.liquidoCentavos);
+      somaLiquidoListado += liq;
+
+      const ob = safeText(det.numeroOrdemBancaria);
+      const dataOb = formatDataBr(det.dataOrdemBancaria);
+      const entidade = safeText(det.entidade, rep.municipio);
+      const doc = formatDocumento(det.cnpjOuCpfEntidade);
+      const bloco = safeText(rep.bloco, SEM_BLOCO_LABEL);
+      const acao = safeText(det.acao, '');
+      const bancoInfo = [det.banco, det.agencia, det.conta].filter(Boolean).join(' · ') || EMPTY_DISPLAY;
+
+      return `
+        <tr class="${isState ? 'pdf-row--state' : ''}">
+          <td class="tabular-nums">
+            <strong>OB ${escapeHtml(ob)}</strong><br />
+            <span style="color:#525A4C; font-size:8px;">${escapeHtml(dataOb)} · #${escapeHtml(String(row.id))}</span>
+          </td>
+          <td>
+            <strong>${escapeHtml(entidade)}</strong><br />
+            <span style="color:#525A4C; font-size:8px;">${escapeHtml(rep.municipio)} (${escapeHtml(rep.codigoMunicipio)}) · ${escapeHtml(doc)}</span>
+          </td>
+          <td>
+            <strong>${escapeHtml(formatModalidade(row.tipoConsulta))}</strong><br />
+            <span style="font-size:8px;">${escapeHtml(bloco)}</span>
+            ${acao ? `<br /><span style="color:#525A4C; font-size:7.8px;">${escapeHtml(acao.slice(0, 68))}${acao.length > 68 ? '…' : ''}</span>` : ''}
+          </td>
+          <td class="tabular-nums" style="font-size:8px;">${escapeHtml(bancoInfo)}</td>
+          <td class="text-right tabular-nums">
+            <strong>${escapeHtml(formatCurrencyFromCentavos(liq))}</strong><br />
+            <span style="color:#525A4C; font-size:7.8px;">Desc: ${escapeHtml(formatCurrencyFromCentavos(rep.descontoCentavos))}</span>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  const avisoMudancaHumana = baseMudouDuranteGeracao
+    ? `<div class="pdf-filters-box__coverage pdf-filters-box__coverage--gold">
+        Os dados locais foram atualizados enquanto este dossiê era preparado. Gere novamente para refletir os números mais recentes.
+      </div>`
+    : '';
+
+  const faltantesCount = (coberturaDepois?.faltantes || []).length;
+  const subtituloHeader = isMunicipioMode
+    ? `${nomeMun} (${rawMunCod}) · ${periodoTxt} · ${modTxt} · Gráficos + ${formatInteger(qtdTotal)} lançamentos`
+    : `${describeMunicipio(filtros.municipio)} · ${periodoTxt} · ${modTxt} · Gráficos + ${formatInteger(qtdTotal)} lançamentos`;
+
+  const html = `
+    <article class="pdf-sheet">
+      ${buildPdfHeader({
+        kicker: meta.kicker,
+        title: meta.title,
+        subtitle: subtituloHeader,
+        emitidoEm,
+        pageLabel: 'Multi-página',
+      })}
+      <div class="pdf-body">
+        <div class="pdf-dossier-scope pdf-filters-box pdf-block">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div class="pdf-filters-box__title">Escopo do Relatório Completo · Seções incluídas</div>
+            <span style="padding:2px 7px; border-radius:4px; background:#142B5B; color:#FFFFFF; font-family:Montserrat,sans-serif; font-size:8px; font-weight:800;">
+              ${isMunicipioMode ? `Município · ${escapeHtml(nomeMun)}` : 'Visão Geral · Alagoas'}
+            </span>
+          </div>
+          <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:5px 10px; font-size:8.5px; margin-top:2px;">
+            <div><strong>01</strong> Resumo Executivo &amp; Totais</div>
+            <div><strong>02</strong> Evolução Mensal &amp; Sazonalidade</div>
+            <div><strong>03</strong> Blocos, Componentes SUS &amp; Ações</div>
+            <div><strong>04</strong> Ranking AL &amp; Comparativo Estadual</div>
+            <div><strong>05</strong> Tabela Completa (${escapeHtml(formatInteger(itensRepasses.length))} reg.)</div>
+            <div style="color:${faltantesCount === 0 ? '#1E5625' : '#9B1C26'}; font-weight:700;">
+              ${faltantesCount === 0 ? '✓ Cobertura 100% completa (0 ausentes)' : `⚠ ${formatInteger(faltantesCount)} competência(s) ausente(s)`}
+            </div>
+          </div>
+          <div style="margin-top:3px; padding-top:4px; border-top:1px dashed #C7BFA9;">
+            ${summarizeActiveFilters(filtros)}
+          </div>
+          ${buildCoverageLine(coberturaDepois)}
+          ${avisoMudancaHumana}
+        </div>
+
+        <div class="pdf-kpi-row pdf-block">
+          <div class="pdf-kpi-box pdf-kpi-box--hero">
+            <div class="pdf-kpi-box__label">Total Líquido</div>
+            <div class="pdf-kpi-box__value">${escapeHtml(formatCurrencyFromCentavos(liqTotal))}</div>
+            <div class="pdf-kpi-box__meta">F. a Fundo: ${escapeHtml(formatCurrencyCompact(fafTotal))} · Outros: ${escapeHtml(formatCurrencyCompact(outTotal))}</div>
+          </div>
+          <div class="pdf-kpi-box">
+            <div class="pdf-kpi-box__label">Bruto · Preservação</div>
+            <div class="pdf-kpi-box__value">${escapeHtml(formatCurrencyFromCentavos(brutoTotal))}</div>
+            <div class="pdf-kpi-box__meta">${pctPreservacao !== null ? `${escapeHtml(formatPercent(pctPreservacao))} líq.` : '—'} · Desc: ${escapeHtml(formatCurrencyCompact(descTotal))}</div>
+          </div>
+          ${
+            isMunicipioMode
+              ? `
+            <div class="pdf-kpi-box" style="background:#F9EFC7;">
+              <div class="pdf-kpi-box__label">Posição em Alagoas</div>
+              <div class="pdf-kpi-box__value">${escapeHtml(posicaoTxt)}</div>
+              <div class="pdf-kpi-box__meta">${escapeHtml(formatPercent(pctMunicipal))} do total municipal · ${escapeHtml(meso)}</div>
+            </div>
+          `
+              : `
+            <div class="pdf-kpi-box" style="background:#F9EFC7;">
+              <div class="pdf-kpi-box__label">Descontos Retidos</div>
+              <div class="pdf-kpi-box__value">${escapeHtml(formatCurrencyFromCentavos(descTotal))}</div>
+              <div class="pdf-kpi-box__meta">${pctDesconto !== null ? `${escapeHtml(formatPercent(pctDesconto))} do bruto` : '—'} · ${escapeHtml(formatInteger(destinosArr.length))} destinos</div>
+            </div>
+          `
+          }
+          <div class="pdf-kpi-box">
+            <div class="pdf-kpi-box__label">Lançamentos</div>
+            <div class="pdf-kpi-box__value">${escapeHtml(formatInteger(qtdTotal))}</div>
+            <div class="pdf-kpi-box__meta">Ticket médio: ${escapeHtml(formatCurrencyCompact(ticketMedio))}</div>
+          </div>
+        </div>
+
+        <div class="pdf-two-col pdf-block">
+          <section class="pdf-section">
+            <div class="pdf-section__head">
+              <div class="pdf-section__title">01 · Evolução Mensal (Empilhada + Média)</div>
+            </div>
+            <div class="pdf-section__body">
+              ${buildMiniMonthlySvg(serieMensal, { stacked: true })}
+              <div style="font-size:8px; color:#525A4C; margin-top:2px;">
+                ${picoMes ? `Pico: <strong>${escapeHtml(formatCompetenciaCurta(picoMes.competencia))}</strong> (${escapeHtml(formatCurrencyCompact(picoMes.liquidoCentavos))})` : ''}
+                ${menorMes && menorMes !== picoMes ? ` · Menor mês: <strong>${escapeHtml(formatCompetenciaCurta(menorMes.competencia))}</strong> (${escapeHtml(formatCurrencyCompact(menorMes.liquidoCentavos))})` : ''}
+              </div>
+            </div>
+          </section>
+
+          <section class="pdf-section">
+            <div class="pdf-section__head">
+              <div class="pdf-section__title">02 · ${isMunicipioMode ? 'Componentes SUS' : 'Blocos de Financiamento'} &amp; Sazonalidade</div>
+            </div>
+            <div class="pdf-section__body">
+              ${categoriasHtml || '<div style="font-size:8.5px; color:#525A4C;">Sem categorias registradas.</div>'}
+              ${semBlocoHtml}
+              ${sazonalidadePillsHtml}
+            </div>
+          </section>
+        </div>
+
+        ${secaoDestaqueHtml}
+
+        <section class="pdf-section">
+          <div class="pdf-section__head">
+            <div class="pdf-section__title">${isMunicipioMode ? '05' : '04'} · Relação Completa de Lançamentos (${escapeHtml(formatInteger(itensRepasses.length))} de ${escapeHtml(formatInteger(qtdTotal))})</div>
+            <div style="font-size:8px; color:#E5BE57;">Ordenado por maior valor líquido</div>
+          </div>
+          <div class="pdf-section__body" style="padding:0;">
+            <table class="pdf-table">
+              <thead>
+                <tr>
+                  <th>OB / Data</th>
+                  <th>Beneficiário / Destino</th>
+                  <th>Mod. / Bloco / Ação</th>
+                  <th>Banco / Conta</th>
+                  <th class="text-right">Valor Líquido</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${lancRowsHtml || '<tr><td colspan="5">Nenhum lançamento encontrado para os filtros aplicados.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        ${
+          truncado
+            ? `<div class="pdf-note-box pdf-block">
+                + <strong>${escapeHtml(formatInteger(qtdTotal - itensRepasses.length))}</strong> demais lançamentos no recorte (exibidos os ${escapeHtml(formatInteger(itensRepasses.length))} maiores valores para manter a geração ágil). Para a planilha integral, utilize <strong>Exportar CSV</strong>.
+              </div>`
+            : ''
+        }
+
+        <div class="pdf-totals-box pdf-block">
+          ${
+            truncado
+              ? `
+            <div class="pdf-totals-row">
+              <span>Subtotal dos ${escapeHtml(formatInteger(itensRepasses.length))} lançamentos listados no dossiê</span>
+              <strong class="tabular-nums">${escapeHtml(formatCurrencyFromCentavos(somaLiquidoListado))}</strong>
+            </div>
+          `
+              : ''
+          }
+          <div class="pdf-totals-row">
+            <span>Valor Bruto do recorte · Descontos retidos</span>
+            <strong class="tabular-nums">${escapeHtml(formatCurrencyFromCentavos(brutoTotal))} · Desc: ${escapeHtml(formatCurrencyFromCentavos(descTotal))}</strong>
+          </div>
+          <div class="pdf-totals-row pdf-totals-row--grand">
+            <span>TOTAL GERAL DO DOSSIÊ COMPLETO (${escapeHtml(formatInteger(qtdTotal))} lançamentos)</span>
+            <span class="tabular-nums">${escapeHtml(formatCurrencyFromCentavos(liqTotal))}</span>
+          </div>
+          <div class="pdf-source-caption">
+            Inclui gráficos, rankings, blocos/componentes, sazonalidade e relação de pagamentos · Fonte: FNS — Consulta Detalhada · Gerado em ${escapeHtml(emitidoEm)}
+          </div>
+        </div>
+      </div>
+      ${buildPdfFooter({ emitidoEm, footerTag: meta.footerTag, pageLabel: 'Multi-página' })}
+    </article>
+  `;
+
+  const slugSub = isMunicipioMode ? `${nomeMun}-${periodoTxt}` : `${periodoTxt}-${modTxt}`;
+  return { html, subtitle: slugSub };
+}
+
 /* ============================================================================
  * API Pública: openPdfReportPreview & closePdfReportPreview
  * ============================================================================ */
 
 /**
  * Abre a prévia A4 do relatório PDF escolhido e sincroniza #pdf-print-root para impressão.
- * @param {'resumido' | 'detalhado' | 'comparativo' | 'municipio' | 'ficha-ob'} tipo
+ * @param {'resumido' | 'detalhado' | 'comparativo' | 'municipio' | 'ficha-ob' | 'completo'} tipo
  * @param {object} [context={}]
  */
 export async function openPdfReportPreview(tipo, context = {}) {
@@ -1667,6 +2219,8 @@ export async function openPdfReportPreview(tipo, context = {}) {
       result = await generatePdfMunicipio(context, signal);
     } else if (tipo === 'ficha-ob') {
       result = await generatePdfFichaOb(context, signal);
+    } else if (tipo === 'completo') {
+      result = await generatePdfCompleto(context, signal, setProgress);
     }
 
     if (signal.aborted) return;
@@ -1713,7 +2267,7 @@ export async function openPdfReportPreview(tipo, context = {}) {
 
 /**
  * Gera e baixa diretamente o arquivo .pdf A4 (sem abrir diálogo de impressão).
- * @param {'resumido' | 'detalhado' | 'comparativo' | 'municipio' | 'ficha-ob'} tipo
+ * @param {'resumido' | 'detalhado' | 'comparativo' | 'municipio' | 'ficha-ob' | 'completo'} tipo
  * @param {object} [context={}]
  * @param {HTMLButtonElement} [buttonEl=null]
  */
@@ -1739,6 +2293,8 @@ export async function downloadPdfReport(tipo, context = {}, buttonEl = null) {
       result = await generatePdfMunicipio(context, signal);
     } else if (tipo === 'ficha-ob') {
       result = await generatePdfFichaOb(context, signal);
+    } else if (tipo === 'completo') {
+      result = await generatePdfCompleto(context, signal);
     }
     if (!result?.html) return;
 

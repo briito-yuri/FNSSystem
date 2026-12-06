@@ -1,5 +1,5 @@
 /**
- * Aba 05 · Fontes, Cobertura, Sincronização com o Portal FNS & Central de PDFs V3 (5 modelos A4).
+ * Aba 05 · Fontes, Cobertura, Sincronização com o Portal FNS & Central de PDFs V4 (6 modelos A4).
  */
 
 import {
@@ -12,7 +12,10 @@ import {
   isAbortError,
 } from '../api.js';
 import { renderCoverageMatrix } from '../charts.js';
-import { downloadPdfReport } from '../reports-pdf.js';
+import {
+  enhanceNeoPeriodPickers,
+  enhanceNeoSelects,
+} from '../neo-controls.js';
 import {
   EMPTY_DISPLAY,
   escapeHtml,
@@ -67,6 +70,13 @@ const PDF_MODELS = Object.freeze([
     badge: 'PDF 05 · A4',
     titulo: 'Ficha do Pagamento / OB',
     desc: 'Comprovante individual com beneficiário, classificação SUS, dados bancários e processo.',
+  },
+  {
+    tipo: 'completo',
+    badge: '★ PDF 06 · DOSSIÊ',
+    titulo: 'Relatório Completo',
+    desc: 'Dossiê A4 multi-página com resumo executivo, gráficos, blocos/componentes, ranking e lista de lançamentos.',
+    destaque: true,
   },
 ]);
 
@@ -321,21 +331,21 @@ export async function renderFontesPdfView(container, ctx) {
           </div>
         </article>
 
-        <!-- Card 04 · Central de Relatórios PDF (V3 · 5 Modelos A4) -->
+        <!-- Card 04 · Central de Relatórios PDF (V4 · 6 Modelos A4) -->
         <article class="panel-card">
           <div class="panel-card__header">
             <div class="panel-card__heading">
-              <h2 class="panel-card__title">CENTRAL DE RELATÓRIOS PDF · 5 MODELOS A4</h2>
-              <p class="panel-card__subtitle">Prévia fiel em folha A4 e impressão/PDF nativo com os filtros ativos</p>
+              <h2 class="panel-card__title">CENTRAL DE RELATÓRIOS PDF · 6 MODELOS A4</h2>
+              <p class="panel-card__subtitle">Prévia fiel em folha A4 e download direto .pdf com os filtros ativos</p>
             </div>
           </div>
           <div class="panel-card__body" style="display:flex;flex-direction:column;gap:10px;">
             ${PDF_MODELS.map(
               (m) => `
-              <div class="neo-card neo-card--tint" style="padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <div class="neo-card ${m.destaque ? 'neo-card--gold-soft' : 'neo-card--tint'}" style="padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
                 <div style="flex:1;min-width:190px;">
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                    <span class="neo-badge neo-badge--navy">${escapeHtml(m.badge)}</span>
+                    <span class="neo-badge ${m.destaque ? 'neo-badge--gold' : 'neo-badge--navy'}">${escapeHtml(m.badge)}</span>
                     <strong style="font-size:13px;">${escapeHtml(m.titulo)}</strong>
                   </div>
                   <div class="text-muted" style="font-size:11.5px;margin-top:3px;">${escapeHtml(m.desc)}</div>
@@ -368,7 +378,7 @@ export async function renderFontesPdfView(container, ctx) {
                   <button type="button" class="neo-btn neo-btn--sm" data-open-pdf-model="${m.tipo}">
                     Visualizar
                   </button>
-                  <button type="button" class="neo-btn neo-btn--sm ${m.tipo === 'resumido' ? 'neo-btn--gold' : 'neo-btn--navy'}" data-download-pdf-model="${m.tipo}">
+                  <button type="button" class="neo-btn neo-btn--sm ${m.destaque || m.tipo === 'resumido' ? 'neo-btn--gold' : 'neo-btn--navy'}" data-download-pdf-model="${m.tipo}">
                     ↓ Baixar PDF
                   </button>
                 </div>
@@ -388,6 +398,9 @@ export async function renderFontesPdfView(container, ctx) {
         coberturaGlobal: cobGlobalArr,
       });
     }
+
+    enhanceNeoSelects?.(container);
+    enhanceNeoPeriodPickers?.(container);
 
     // Render sync panel + start polling if running
     const syncSlot = container.querySelector('#sync-status-slot');
@@ -475,10 +488,13 @@ export async function renderFontesPdfView(container, ctx) {
       }
     });
 
-    // Resolve contexto para qualquer um dos 5 modelos de PDF V3
+    // Resolve contexto para qualquer um dos 6 modelos de PDF V4
     const resolvePdfContext = async (tipo) => {
       if (tipo === 'resumido') {
         return getLastOverviewSnapshot() || { filtros: getState().filtrosGlobais };
+      }
+      if (tipo === 'completo') {
+        return { filtros: getState().filtrosGlobais };
       }
       if (tipo === 'detalhado') {
         return getLastLancamentosSnapshot() || { filtros: getState().filtrosGlobais };
@@ -513,7 +529,7 @@ export async function renderFontesPdfView(container, ctx) {
       return null;
     };
 
-    // Bind 5 PDF models (Prévia A4 e Download direto .pdf sem diálogo de impressão)
+    // Bind 6 PDF models (Prévia A4 e Download direto .pdf sem diálogo de impressão)
     container.querySelectorAll('[data-open-pdf-model]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const tipo = btn.dataset.openPdfModel;
@@ -527,12 +543,7 @@ export async function renderFontesPdfView(container, ctx) {
         const tipo = btn.dataset.downloadPdfModel;
         const pdfCtx = await resolvePdfContext(tipo);
         if (!pdfCtx) return;
-        try {
-          await downloadPdfReport(tipo, pdfCtx, btn);
-          ctx.showToast('Arquivo PDF baixado com sucesso!', 'pos');
-        } catch (err) {
-          ctx.showToast(err?.message || 'Não foi possível gerar o PDF.', 'neg');
-        }
+        await ctx.downloadPdf(tipo, pdfCtx, btn);
       });
     });
   } catch (err) {

@@ -19,6 +19,10 @@ import {
   safeText,
 } from '../formatters.js';
 import {
+  enhanceNeoPeriodPickers,
+  enhanceNeoSelects,
+} from '../neo-controls.js';
+import {
   getParamsComparacaoParaApi,
   getState,
   setComparativo,
@@ -206,6 +210,8 @@ export async function renderComparativoView(container, ctx) {
   `;
 
   bindComparativoControls(container, ctx, isPeriodos);
+  enhanceNeoSelects?.(container);
+  enhanceNeoPeriodPickers?.(container);
 
   const contentEl = container.querySelector('#comp-content');
   const paramsApi = getParamsComparacaoParaApi(comp);
@@ -639,7 +645,8 @@ function bindComparativoControls(container, ctx, isPeriodos) {
     }
   });
 
-  container.querySelector('[data-comp-pdf]')?.addEventListener('click', () => {
-    ctx.openPdf('comparativo', lastComparativoSnapshot || { comparativo: getState().comparativo });
+  const compPdfBtn = container.querySelector('[data-comp-pdf]');
+  compPdfBtn?.addEventListener('click', () => {
+    ctx.downloadPdf('comparativo', lastComparativoSnapshot || { comparativo: getState().comparativo }, compPdfBtn);
   });
 }

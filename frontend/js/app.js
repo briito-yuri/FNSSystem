@@ -24,7 +24,12 @@ import {
   formatPeriodoPorExtenso,
 } from './formatters.js';
 import {
+  enhanceNeoPeriodPickers,
+  enhanceNeoSelects,
+} from './neo-controls.js';
+import {
   closePdfReportPreview,
+  downloadPdfReport,
   openPdfReportPreview,
 } from './reports-pdf.js';
 import {
@@ -297,6 +302,24 @@ const appCtx = {
       showToast('Não foi possível abrir a prévia do relatório PDF.', 'neg');
     }
   },
+  downloadPdf: async (tipo, payload = {}, buttonEl = null) => {
+    try {
+      await downloadPdfReport(
+        tipo,
+        {
+          ...payload,
+          filtros: payload.filtros || getState().filtrosGlobais,
+          fontes: cachedFontes,
+          opcoes: cachedOpcoes,
+        },
+        buttonEl
+      );
+      showToast('Arquivo PDF baixado com sucesso!', 'pos');
+    } catch (err) {
+      console.error('Erro ao baixar PDF:', err);
+      showToast(err?.message || 'Não foi possível gerar o arquivo PDF.', 'neg');
+    }
+  },
 };
 
 /* ============================================================================
@@ -341,6 +364,16 @@ function syncTabChrome() {
   updateHeaderContext();
 }
 
+function enhanceControlsIn(root) {
+  if (!root) return;
+  try {
+    enhanceNeoSelects?.(root);
+    enhanceNeoPeriodPickers?.(root);
+  } catch {
+    // fallback silencioso aos controles nativos se necessário
+  }
+}
+
 function renderActiveView() {
   const aba = getState().abaAtiva;
   const panel = document.getElementById(PANEL_IDS[aba]);
@@ -357,11 +390,16 @@ function renderActiveView() {
   } else if (aba === 'fontes') {
     renderFontesPdfView(panel, appCtx);
   }
+  enhanceControlsIn(panel);
 }
 
 function renderModals() {
-  renderCardMesModal(document.getElementById('modal-card-mes'), appCtx);
-  renderFiltrosAvancadosModal(document.getElementById('modal-filtros-avancados'), appCtx);
+  const cardModal = document.getElementById('modal-card-mes');
+  const advModal = document.getElementById('modal-filtros-avancados');
+  renderCardMesModal(cardModal, appCtx);
+  renderFiltrosAvancadosModal(advModal, appCtx);
+  enhanceControlsIn(cardModal);
+  enhanceControlsIn(advModal);
 }
 
 async function refreshDynamicOpcoes() {
@@ -439,16 +477,33 @@ function bindGlobalEvents() {
     }
   });
 
-  document.getElementById('header-pdf-quick-btn')?.addEventListener('click', () => {
+  const headerPdfBtn = document.getElementById('header-pdf-quick-btn');
+  headerPdfBtn?.addEventListener('click', () => {
     const state = getState();
     if (state.abaAtiva === 'municipio') {
-      appCtx.openPdf('municipio', getLastMunicipioSnapshot() || { codigoMunicipio: state.municipioDashboard });
+      appCtx.downloadPdf(
+        'municipio',
+        getLastMunicipioSnapshot() || { codigoMunicipio: state.municipioDashboard, filtros: state.filtrosGlobais },
+        headerPdfBtn
+      );
     } else if (state.abaAtiva === 'comparativo') {
-      appCtx.openPdf('comparativo', getLastComparativoSnapshot() || { comparativo: state.comparativo });
+      appCtx.downloadPdf(
+        'comparativo',
+        getLastComparativoSnapshot() || { comparativo: state.comparativo },
+        headerPdfBtn
+      );
     } else if (state.abaAtiva === 'lancamentos') {
-      appCtx.openPdf('detalhado', getLastLancamentosSnapshot() || { filtros: state.filtrosGlobais });
+      appCtx.downloadPdf(
+        'detalhado',
+        getLastLancamentosSnapshot() || { filtros: state.filtrosGlobais },
+        headerPdfBtn
+      );
     } else {
-      appCtx.openPdf('resumido', getLastOverviewSnapshot() || { filtros: state.filtrosGlobais });
+      appCtx.downloadPdf(
+        'resumido',
+        getLastOverviewSnapshot() || { filtros: state.filtrosGlobais },
+        headerPdfBtn
+      );
     }
   });
 

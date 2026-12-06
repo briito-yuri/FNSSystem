@@ -32,6 +32,10 @@ import {
   safeText,
 } from '../formatters.js';
 import {
+  enhanceNeoPeriodPickers,
+  enhanceNeoSelects,
+} from '../neo-controls.js';
+import {
   MUNICIPIO_PADRAO_DASHBOARD,
   abrirCardMes,
   drillDownParaLancamentos,
@@ -292,8 +296,16 @@ export async function renderMunicipioView(container, ctx) {
         <button type="button" class="neo-btn neo-btn--sm" data-mun-compare>
           ⇄ Comparar
         </button>
-        <button type="button" class="neo-btn neo-btn--sm neo-btn--gold" data-mun-pdf>
+        <button type="button" class="neo-btn neo-btn--sm neo-btn--navy" data-mun-pdf>
           ↓ PDF do Município
+        </button>
+        <button
+          type="button"
+          class="neo-btn neo-btn--sm neo-btn--gold"
+          data-mun-pdf-completo
+          title="Baixar Dossiê Completo A4 deste município (gráficos, componentes, Top 5 ações e lançamentos)"
+        >
+          ★ Relatório Completo
         </button>
       </div>
     </div>
@@ -313,6 +325,8 @@ export async function renderMunicipioView(container, ctx) {
   `;
 
   bindMunicipioControls(container, ctx, codSelecionado);
+  enhanceNeoSelects?.(container);
+  enhanceNeoPeriodPickers?.(container);
 
   const contentEl = container.querySelector('#mun-content');
   const filtrosBase = getFiltrosParaApi(filtros);
@@ -629,6 +643,14 @@ export async function renderMunicipioView(container, ctx) {
             <div class="panel-card__body">
               <div id="mun-divergent-chart" class="chart-container"></div>
             </div>
+            <div class="panel-card__footer" style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="neo-btn neo-btn--sm neo-btn--navy" data-mun-pdf-inline>
+                ↓ PDF
+              </button>
+              <button type="button" class="neo-btn neo-btn--sm neo-btn--gold" data-mun-pdf-completo-inline>
+                ★ Completo
+              </button>
+            </div>
           </article>
 
           <article class="panel-card">
@@ -722,6 +744,24 @@ export async function renderMunicipioView(container, ctx) {
     contentEl.querySelector('[data-mun-ver-lancamentos]')?.addEventListener('click', () => {
       drillDownParaLancamentos({ municipio: codSelecionado });
     });
+
+    const inlinePdfBtn = contentEl.querySelector('[data-mun-pdf-inline]');
+    inlinePdfBtn?.addEventListener('click', () => {
+      ctx.downloadPdf(
+        'municipio',
+        lastMunicipioSnapshot || { codigoMunicipio: codSelecionado, filtros: getState().filtrosGlobais },
+        inlinePdfBtn
+      );
+    });
+
+    const inlineCompBtn = contentEl.querySelector('[data-mun-pdf-completo-inline]');
+    inlineCompBtn?.addEventListener('click', () => {
+      ctx.downloadPdf(
+        'completo',
+        { codigoMunicipio: codSelecionado, filtros: getState().filtrosGlobais },
+        inlineCompBtn
+      );
+    });
   } catch (err) {
     if (isAbortError(err)) return;
     ctx.onApiError(err);
@@ -783,7 +823,21 @@ function bindMunicipioControls(container, ctx, codSelecionado) {
     setAbaAtiva('comparativo');
   });
 
-  container.querySelector('[data-mun-pdf]')?.addEventListener('click', () => {
-    ctx.openPdf('municipio', lastMunicipioSnapshot || { codigoIbge: codSelecionado });
+  const munPdfBtn = container.querySelector('[data-mun-pdf]');
+  munPdfBtn?.addEventListener('click', () => {
+    ctx.downloadPdf(
+      'municipio',
+      lastMunicipioSnapshot || { codigoMunicipio: codSelecionado, filtros: getState().filtrosGlobais },
+      munPdfBtn
+    );
+  });
+
+  const munPdfCompletoBtn = container.querySelector('[data-mun-pdf-completo]');
+  munPdfCompletoBtn?.addEventListener('click', () => {
+    ctx.downloadPdf(
+      'completo',
+      { codigoMunicipio: codSelecionado, filtros: getState().filtrosGlobais },
+      munPdfCompletoBtn
+    );
   });
 }

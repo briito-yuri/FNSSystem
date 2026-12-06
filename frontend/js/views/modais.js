@@ -24,6 +24,10 @@ import {
   safeText,
 } from '../formatters.js';
 import {
+  enhanceNeoPeriodPickers,
+  enhanceNeoSelects,
+} from '../neo-controls.js';
+import {
   CHAVES_FILTROS_AVANCADOS,
   abrirDetalheLancamento,
   contarFiltrosAvancadosAtivos,
@@ -139,7 +143,7 @@ export function renderCardMesModal(container, ctx) {
           ✕ Fechar
         </button>
       </div>
-      <div class="neo-modal__body">
+      <div class="neo-modal__body neo-scroll">
         <div class="month-groups-grid">
           <div class="neo-skeleton neo-skeleton--card"></div>
           <div class="neo-skeleton neo-skeleton--card"></div>
@@ -403,7 +407,7 @@ function renderCardMesContent(container, ctx, data) {
         </div>
       </div>
 
-      <div class="neo-modal__body">
+      <div class="neo-modal__body neo-scroll">
         <div class="month-groups-grid">
           ${renderGroupColumn(
             'estadual',
@@ -629,7 +633,7 @@ export function renderFiltrosAvancadosModal(container, ctx) {
         }
       </div>
 
-      <form id="adv-filters-form" class="neo-modal__body">
+      <form id="adv-filters-form" class="neo-modal__body neo-scroll">
         <div class="adv-filters-grid">
           <!-- Coluna 01 · Classificação FNS -->
           <div class="adv-filter-col adv-filter-col--sus">
@@ -973,6 +977,9 @@ export function renderFiltrosAvancadosModal(container, ctx) {
       );
     };
   }
+
+  enhanceNeoSelects?.(container);
+  enhanceNeoPeriodPickers?.(container);
 }
 
 export function fecharModaisPorEscape() {

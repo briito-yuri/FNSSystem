@@ -1,6 +1,6 @@
 /* ==========================================================================
    FNS Repasses (Alagoas) — Design Tokens Oficiais
-   Tema: V7.1.6 · Alagoas × Portfólio (Neo-Pop · Unificado & Interface Limpa) + PDFs V3 (5 modelos A4)
+   Tema: V7.1.7 · Alagoas × Portfólio (Unificado · 5 Abas) + PDFs V4 (6 modelos A4)
    Espelhado de: Team de Design/Direcao de Arte/tokens.css & tokens.json
    ========================================================================== */
 
@@ -109,7 +109,9 @@
   --z-tooltip: 40;
   --z-nav: 60;
   --z-drawer: 80;
+  --z-popover: 90;
   --z-modal: 100;
+  --z-modal-popover: 110;
   --z-toast: 120;
 
   /* ── Transições & Foco ────────────────────────────────────────────────── */
@@ -120,7 +122,7 @@
   --focus-ring: 3px solid var(--color-al-blue);
 }
 
-/* ── Escala Tipográfica Mobile (V7.1.6 · Mobile 390px) ──────────────────── */
+/* ── Escala Tipográfica Mobile (V7.1.7 · Mobile 390px) ──────────────────── */
 @media (max-width: 768px) {
   :root {
     --text-hero: 1.5rem;          /* 24px */
@@ -129,5 +131,148 @@
     --text-card-title: 0.78125rem;/* 12.5px */
     --text-caption: 0.625rem;     /* 10px */
     --text-micro: 0.53125rem;     /* 8.5px */
+  }
+}
+
+/* ── Barras de Rolagem Neo-Pop & Seleção de Texto (A04 · Zero SO Nativo) ── */
+::selection {
+  background: var(--color-gold);
+  color: var(--color-ink);
+}
+
+/* Firefox */
+html,
+.neo-scroll {
+  scrollbar-color: var(--color-navy) var(--color-header-bg);
+}
+
+html {
+  scrollbar-width: auto;
+}
+
+.neo-scroll {
+  scrollbar-width: thin;
+}
+
+/* Chromium / Safari / Edge — Janela Principal (12px) */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-header-bg);
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-pill);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-navy);
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-pill);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-gold);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: var(--color-al-blue);
+}
+
+::-webkit-scrollbar-corner {
+  background: var(--color-bg);
+}
+
+/* Listas, Dropdowns, Modais e Tabelas Internas (8px) */
+.neo-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.neo-scroll::-webkit-scrollbar-track {
+  background: var(--color-tint);
+  border: 1px solid var(--color-ink);
+  border-radius: var(--radius-pill);
+}
+
+.neo-scroll::-webkit-scrollbar-thumb {
+  background: var(--color-navy);
+  border: 1px solid var(--color-ink);
+  border-radius: var(--radius-pill);
+}
+
+.neo-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--color-gold);
+}
+
+.neo-scroll::-webkit-scrollbar-thumb:active {
+  background: var(--color-al-blue);
+}
+
+/* ── Selects & Popovers Customizados Neo-Pop (Regras Base · Prancha A04) ── */
+@keyframes neo-popover-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.neo-select-trigger {
+  background: var(--color-surface);
+  border: var(--border-card);
+  border-radius: var(--radius-md);
+  color: var(--color-ink);
+  cursor: pointer;
+  transition: transform 120ms var(--ease-neo),
+    box-shadow 120ms ease,
+    background-color 120ms ease;
+}
+
+.neo-select-trigger[aria-expanded="true"] {
+  background: var(--color-gold-soft);
+  box-shadow: var(--shadow-btn);
+}
+
+.neo-select-popover {
+  background: var(--color-surface);
+  border: var(--border-card);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  animation: neo-popover-enter 140ms var(--ease-neo);
+}
+
+.neo-select-option {
+  border-radius: var(--radius-sm);
+  color: var(--color-ink);
+  cursor: pointer;
+  transition: background-color 100ms ease, border-color 100ms ease;
+}
+
+.neo-select-option:hover,
+.neo-select-option[data-highlighted="true"] {
+  background: var(--color-gold-soft);
+  box-shadow: inset 4px 0 0 var(--color-gold);
+}
+
+.neo-select-option[aria-selected="true"] {
+  background: var(--color-navy);
+  color: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .neo-select-popover,
+  .neo-period-popover {
+    animation: none !important;
+  }
+  .neo-select-trigger,
+  .neo-select-option,
+  .neo-period-trigger,
+  .neo-period-month {
+    transition: none !important;
   }
 }

@@ -22,6 +22,10 @@ import {
   safeText,
 } from '../formatters.js';
 import {
+  enhanceNeoPeriodPickers,
+  enhanceNeoSelects,
+} from '../neo-controls.js';
+import {
   abrirDetalheLancamento,
   contarFiltrosAvancadosAtivos,
   fecharDetalheLancamento,
@@ -223,12 +227,12 @@ export async function renderLancamentosView(container, ctx) {
         </div>
       </div>
 
-      <aside id="lanc-detail-panel" class="tx-detail-panel ${lanc.detalheId && isMobileViewport() ? 'is-open' : ''}" aria-label="Detalhe do pagamento">
+      <aside id="lanc-detail-panel" class="tx-detail-panel neo-scroll ${lanc.detalheId && isMobileViewport() ? 'is-open' : ''}" aria-label="Detalhe do pagamento">
         <div class="tx-detail-header">
           <div class="tx-detail-header__kicker">DETALHE DO PAGAMENTO</div>
           <div class="tx-detail-header__title">Selecione um lançamento</div>
         </div>
-        <div class="tx-detail-body">
+        <div class="tx-detail-body neo-scroll">
           <div class="empty-state" style="box-shadow:none;border-style:dashed;">
             <div class="empty-state__title">Nenhum pagamento selecionado</div>
             <div class="empty-state__desc">Clique em qualquer linha da tabela para ver beneficiário, conta bancária, OB e processo.</div>
@@ -239,6 +243,8 @@ export async function renderLancamentosView(container, ctx) {
   `;
 
   bindLancamentosControls(container, ctx);
+  enhanceNeoSelects?.(container);
+  enhanceNeoPeriodPickers?.(container);
 
   const listCol = container.querySelector('#lanc-list-col');
   const detailPanel = container.querySelector('#lanc-detail-panel');
@@ -335,7 +341,7 @@ export async function renderLancamentosView(container, ctx) {
 
     listCol.innerHTML = `
       <div class="tx-desktop-table-wrap">
-        <div class="table-wrap">
+        <div class="table-wrap neo-scroll">
           <table class="neo-table">
             <thead>
               <tr>
@@ -395,7 +401,7 @@ export async function renderLancamentosView(container, ctx) {
       </div>
 
       <!-- Lista Mobile (<= 768px · M03) -->
-      <div class="tx-mobile-list" style="padding:12px;">
+      <div class="tx-mobile-list neo-scroll" style="padding:12px;">
         ${itens
           .map((linha) => {
             const rep = linha.repasse || {};
@@ -466,6 +472,7 @@ export async function renderLancamentosView(container, ctx) {
     `;
 
     bindTableEvents(listCol, detailPanel, ctx, { limite, totalPages });
+    enhanceNeoSelects?.(listCol);
 
     if (selectedId) {
       await loadAndRenderDetail(detailPanel, selectedId, ctx, { openMobileDrawer: Boolean(lanc.detalheId && isMobileViewport()) });
@@ -565,7 +572,7 @@ export async function loadAndRenderDetail(detailPanel, id, ctx, { openMobileDraw
         </div>
       </div>
 
-      <div class="tx-detail-body">
+      <div class="tx-detail-body neo-scroll">
         <div class="tx-detail-amount-box">
           <div class="tx-detail-amount-box__label">VALOR LÍQUIDO CREDITADO</div>
           <div class="tx-detail-amount-box__value tabular-nums">${escapeHtml(formatCurrencyFromCentavos(rep.liquidoCentavos))}</div>
@@ -661,8 +668,9 @@ export async function loadAndRenderDetail(detailPanel, id, ctx, { openMobileDraw
       fecharDetalheLancamento();
     });
 
-    detailPanel.querySelector('[data-detail-pdf-ob]')?.addEventListener('click', () => {
-      ctx.openPdf('ficha-ob', { repasse: currentDetailData });
+    const detailPdfObBtn = detailPanel.querySelector('[data-detail-pdf-ob]');
+    detailPdfObBtn?.addEventListener('click', () => {
+      ctx.downloadPdf('ficha-ob', { repasse: currentDetailData }, detailPdfObBtn);
     });
   } catch (err) {
     if (isAbortError(err)) return;
@@ -673,7 +681,7 @@ export async function loadAndRenderDetail(detailPanel, id, ctx, { openMobileDraw
         </div>
         <div class="tx-detail-header__title">Erro ao carregar detalhe</div>
       </div>
-      <div class="tx-detail-body">
+      <div class="tx-detail-body neo-scroll">
         <div class="error-banner">
           <div><span>${escapeHtml(err.message || 'Registro não encontrado.')}</span></div>
         </div>
@@ -737,8 +745,9 @@ function bindLancamentosControls(container, ctx) {
     setFiltrosAvancadosAberto(true);
   });
 
-  container.querySelector('[data-lanc-pdf-detalhado]')?.addEventListener('click', () => {
-    ctx.openPdf('detalhado', lastLancamentosSnapshot || { filtros: getState().filtrosGlobais });
+  const pdfDetalhadoBtn = container.querySelector('[data-lanc-pdf-detalhado]');
+  pdfDetalhadoBtn?.addEventListener('click', () => {
+    ctx.downloadPdf('detalhado', lastLancamentosSnapshot || { filtros: getState().filtrosGlobais }, pdfDetalhadoBtn);
   });
 }
 

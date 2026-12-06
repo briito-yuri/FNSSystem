@@ -2360,3 +2360,627 @@
     max-width: none;
   }
 }
+
+/* ==========================================================================
+   V7.1.7 · Prancha A04 — Controles Customizados Neo-Pop (Zero SO Nativo)
+   Selects com busca + Seletor de Período 4×3 + Scrollbars + Relatório Completo
+   ========================================================================== */
+
+/* ── Reforço de Cascata das Scrollbars Neo-Pop (vence base.css) ─────────── */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-header-bg);
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-pill);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-navy);
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-pill);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-gold);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: var(--color-al-blue);
+}
+
+.neo-scroll::-webkit-scrollbar,
+.table-wrap::-webkit-scrollbar,
+.adv-chip-group::-webkit-scrollbar,
+.neo-modal__body::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.neo-scroll::-webkit-scrollbar-track,
+.table-wrap::-webkit-scrollbar-track,
+.adv-chip-group::-webkit-scrollbar-track,
+.neo-modal__body::-webkit-scrollbar-track {
+  background: var(--color-tint);
+  border: 1px solid var(--color-ink);
+  border-radius: var(--radius-pill);
+}
+
+.neo-scroll::-webkit-scrollbar-thumb,
+.table-wrap::-webkit-scrollbar-thumb,
+.adv-chip-group::-webkit-scrollbar-thumb,
+.neo-modal__body::-webkit-scrollbar-thumb {
+  background: var(--color-navy);
+  border: 1px solid var(--color-ink);
+  border-radius: var(--radius-pill);
+}
+
+.neo-scroll::-webkit-scrollbar-thumb:hover,
+.table-wrap::-webkit-scrollbar-thumb:hover,
+.adv-chip-group::-webkit-scrollbar-thumb:hover,
+.neo-modal__body::-webkit-scrollbar-thumb:hover {
+  background: var(--color-gold);
+}
+
+/* ── Botão ★ Relatório Completo no Hero KPI & 6º Card da Central de PDFs ── */
+.kpi-card__hero-pdf-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  background: var(--color-gold);
+  color: var(--color-ink);
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+  box-shadow: 2px 2px 0 var(--color-navy-deep);
+  font-family: var(--font-display);
+  font-size: var(--text-caption);
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-fast);
+}
+
+.kpi-card__hero-pdf-btn:hover:not(:disabled) {
+  background: var(--color-gold-bright);
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0 var(--color-navy-deep);
+}
+
+.kpi-card__hero-pdf-btn:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--color-navy-deep);
+}
+
+.pdf-model-card--featured {
+  background: var(--color-gold-soft);
+  border: var(--border-card);
+  box-shadow: var(--shadow-card);
+  position: relative;
+}
+
+.pdf-model-card--featured .pdf-model-card__title,
+.pdf-model-card--featured strong {
+  color: var(--color-navy);
+}
+
+/* ── A04 · 01 · Select Customizado (.neo-select-*) ──────────────────────── */
+.neo-select-native,
+.neo-period-native {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.neo-select-wrap {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  display: inline-block;
+}
+
+.neo-select-wrap--compact {
+  width: auto;
+  min-width: 96px;
+}
+
+.neo-select-trigger {
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 6px 4px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--color-surface);
+  border: var(--border-card);
+  border-radius: var(--radius-md);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--color-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.neo-select-wrap--compact .neo-select-trigger {
+  min-height: 32px;
+  padding: 3px 5px 3px 8px;
+  font-size: var(--text-caption);
+  border-width: 1.5px;
+}
+
+.neo-select-trigger:hover:not(:disabled) {
+  background: var(--color-tint);
+  box-shadow: var(--shadow-sm);
+}
+
+.neo-select-trigger[aria-expanded="true"] {
+  background: var(--color-gold-soft);
+  box-shadow: var(--shadow-btn);
+}
+
+.neo-select-trigger__text {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.neo-select-chevron {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: var(--color-navy);
+  color: var(--color-surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 140ms var(--ease-neo), background-color 120ms ease;
+}
+
+.neo-select-wrap--compact .neo-select-chevron {
+  width: 18px;
+  height: 18px;
+}
+
+.neo-select-chevron svg {
+  width: 11px;
+  height: 11px;
+}
+
+.neo-select-trigger[aria-expanded="true"] .neo-select-chevron {
+  transform: rotate(180deg);
+  background: var(--color-ink);
+}
+
+.neo-select-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 24px));
+  z-index: var(--z-popover);
+  padding: 8px;
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--color-surface);
+  border: var(--border-card);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.neo-modal .neo-select-popover,
+.neo-modal .neo-period-popover {
+  z-index: var(--z-modal-popover);
+}
+
+.neo-select-popover.is-open {
+  display: flex;
+}
+
+.neo-select-popover.is-align-right {
+  left: auto;
+  right: 0;
+}
+
+.neo-select-popover.is-drop-up {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.neo-select-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.neo-select-search-wrap__icon {
+  position: absolute;
+  left: 9px;
+  color: var(--color-text-muted);
+  pointer-events: none;
+  display: inline-flex;
+}
+
+.neo-select-search {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px 0 28px;
+  background: var(--color-bg);
+  border: var(--border-control);
+  border-radius: var(--radius-md);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.neo-select-search::placeholder {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.neo-select-list {
+  max-height: 248px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 2px 4px 2px 2px;
+}
+
+.neo-select-option {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1.5px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.neo-select-option:hover,
+.neo-select-option[data-highlighted="true"] {
+  background: var(--color-gold-soft);
+  border-color: var(--color-ink);
+  box-shadow: inset 4px 0 0 var(--color-gold);
+}
+
+.neo-select-option[aria-selected="true"] {
+  background: var(--color-navy);
+  color: #ffffff;
+  border-color: var(--color-ink);
+  box-shadow: none;
+}
+
+.neo-select-option[aria-selected="true"]:hover,
+.neo-select-option[aria-selected="true"][data-highlighted="true"] {
+  background: var(--color-navy-deep);
+  color: #ffffff;
+  box-shadow: inset 4px 0 0 var(--color-gold);
+}
+
+.neo-select-option__main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.neo-select-option__title {
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: 700;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.neo-select-option__sub {
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  color: var(--color-text-muted);
+  line-height: 1.2;
+}
+
+.neo-select-option[aria-selected="true"] .neo-select-option__sub {
+  color: var(--color-blue-soft);
+}
+
+.neo-select-option__check {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-xs);
+  background: var(--color-gold);
+  color: var(--color-ink);
+  border: 1px solid var(--color-ink);
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.neo-select-empty {
+  padding: 14px 10px;
+  text-align: center;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--color-text-muted);
+  background: var(--color-tint);
+  border-radius: var(--radius-sm);
+}
+
+/* ── A04 · 02 · Seletor de Período Neo-Pop (.neo-period-*) ──────────────── */
+.neo-period-wrap {
+  position: relative;
+  min-width: 0;
+  flex: 1 1 116px;
+}
+
+.neo-period-trigger {
+  width: 100%;
+  min-height: 36px;
+  padding: 5px 8px 5px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: var(--color-blue-pale);
+  border: var(--border-control);
+  border-radius: var(--radius-md);
+  font-family: var(--font-mono);
+  font-size: var(--text-body);
+  font-weight: 700;
+  color: var(--color-ink);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-fast);
+}
+
+.neo-period-trigger:hover:not(:disabled) {
+  background: var(--color-blue-soft);
+  box-shadow: var(--shadow-sm);
+}
+
+.neo-period-trigger[aria-expanded="true"] {
+  background: var(--color-gold-soft);
+  border-width: 2px;
+  box-shadow: var(--shadow-btn);
+}
+
+.neo-period-trigger__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.neo-period-trigger__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-navy);
+  flex-shrink: 0;
+}
+
+.neo-period-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  z-index: var(--z-popover);
+  padding: 12px;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--color-surface);
+  border: var(--border-card);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  animation: neo-popover-enter 140ms var(--ease-neo);
+}
+
+.neo-period-popover.is-open {
+  display: flex;
+}
+
+.neo-period-popover.is-align-right {
+  left: auto;
+  right: 0;
+}
+
+.neo-period-popover.is-drop-up {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.neo-period-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.neo-period-year-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.neo-period-year-btn {
+  width: 26px;
+  height: 26px;
+  border: var(--border-control);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.neo-period-year-btn:hover:not(:disabled) {
+  background: var(--color-gold-soft);
+}
+
+.neo-period-year-label {
+  min-width: 46px;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--color-navy);
+  font-variant-numeric: tabular-nums;
+}
+
+.neo-period-presets {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.neo-period-preset-btn {
+  padding: 3px 7px;
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+  background: var(--color-tint);
+  color: var(--color-ink);
+  font-family: var(--font-display);
+  font-size: var(--text-micro);
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.neo-period-preset-btn:hover {
+  background: var(--color-gold-soft);
+}
+
+.neo-period-preset-btn.is-active {
+  background: var(--color-gold);
+  color: var(--color-ink);
+}
+
+.neo-period-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.neo-period-month {
+  height: 34px;
+  padding: 0 4px;
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-display);
+  font-size: var(--text-caption);
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  transition: transform var(--transition-fast), background-color var(--transition-fast);
+}
+
+.neo-period-month:hover:not(:disabled):not(.is-edge) {
+  background: var(--color-gold-soft);
+  transform: translate(-1px, -1px);
+}
+
+.neo-period-month.is-in-range {
+  background: var(--color-blue-soft);
+  border-color: var(--color-al-blue);
+  color: var(--color-navy);
+}
+
+.neo-period-month.is-today:not(.is-edge) {
+  background: var(--color-gold-soft);
+  border-color: var(--color-ink);
+  color: var(--color-gold-text);
+}
+
+.neo-period-month.is-edge {
+  background: var(--color-navy);
+  border-color: var(--color-ink);
+  color: #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+
+.neo-period-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1.5px solid var(--color-tint-2);
+}
+
+.neo-period-summary {
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-weight: 700;
+  color: var(--color-text-muted);
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+@media (max-width: 768px) {
+  .kpi-card__hero-pdf-btn {
+    padding: 3px 8px;
+    font-size: var(--text-micro);
+  }
+
+  .neo-select-popover {
+    max-width: calc(100vw - 24px);
+  }
+
+  .neo-period-popover {
+    width: min(310px, calc(100vw - 24px));
+    padding: 10px;
+  }
+
+  .neo-period-trigger {
+    padding: 5px 7px 5px 8px;
+    font-size: var(--text-caption);
+  }
+}
