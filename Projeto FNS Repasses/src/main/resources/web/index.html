@@ -24,19 +24,31 @@
     .actions{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.9rem}
     .report-actions{align-items:end}
     .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.8rem}
+    .card{text-align:left;width:100%}
+    button.card{background:#fff;color:#172b3a;border:1px solid #d8e1e6;border-radius:10px;padding:1rem;font-weight:400;display:block;transition:border-color .15s ease,box-shadow .15s ease}
+    button.card:hover:not(:disabled){border-color:#08644f;box-shadow:0 0 0 2px #08644f22}
+    button.card:focus-visible{outline:2px solid #08644f;outline-offset:2px}
+    button.card[aria-pressed="true"]{border-color:#08644f;box-shadow:0 0 0 2px #08644f33;background:#f4faf8}
     .card small,.muted{color:#536978}
-    .card strong{display:block;font-size:1.35rem;margin-top:.35rem}
+    .card strong{display:block;font-size:1.35rem;margin-top:.35rem;font-weight:700}
+    .card-hint{display:block;font-size:.8rem;color:#31566b;margin-top:.35rem;font-weight:600}
     .muted{font-size:.85rem}
     .table-wrap{overflow:auto}
     table{border-collapse:collapse;width:100%;font-size:.9rem}
     th,td{text-align:left;padding:.55rem;border-bottom:1px solid #e0e7eb;white-space:nowrap}
     th{background:#eef3f5}
+    #summary-rows tr.summary-row{cursor:pointer}
+    #summary-rows tr.summary-row:hover{background:#f4f8fa}
+    #summary-rows tr.summary-row.selected{background:#e7f4f0}
+    #summary-rows tr.summary-row.selected td:first-child{box-shadow:inset 3px 0 0 #08644f}
+    .scope-bar{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;justify-content:space-between;background:#eef5f3;border:1px solid #c4dcd5;border-radius:8px;padding:.65rem .85rem;margin-bottom:.75rem}
+    .scope-bar p{margin:0;font-size:.9rem;color:#172b3a}
     .status{color:#31566b}
     .status:empty{display:none}
     .coverage-notice{border-left:3px solid #bf852e;padding-left:.75rem}
     #report-content h3{margin-top:1.5rem}
     #report-coverage ul{padding-inline-start:1.5rem}
-    #report-title:focus{outline-offset:.25rem}
+    #report-title:focus,#payments-title:focus{outline-offset:.25rem}
     dialog{width:min(42rem,calc(100% - 2rem));max-height:calc(100% - 2rem);border:1px solid #b8c8d1;border-radius:10px;color:#172b3a}
     dialog::backdrop{background:#172b3a99}
     dialog h2{margin-top:0}
@@ -81,22 +93,28 @@
       <p id="update-status" class="status" role="status"></p>
     </form>
     <section class="cards" aria-label="Indicadores">
-      <article class="card"><small>Lançamentos</small><strong id="count">—</strong></article>
-      <article class="card"><small>Valor bruto</small><strong id="gross">—</strong></article>
-      <article class="card"><small>Descontos</small><strong id="discount">—</strong></article>
-      <article class="card"><small>Valor líquido</small><strong id="net">—</strong></article>
+      <button id="card-count" type="button" class="card" data-indicador="Lançamentos" aria-pressed="false" disabled><small>Lançamentos</small><strong id="count">—</strong><span class="card-hint">Abrir lançamentos</span></button>
+      <button id="card-gross" type="button" class="card" data-indicador="Valor bruto" aria-pressed="false" disabled><small>Valor bruto</small><strong id="gross">—</strong><span class="card-hint">Abrir lançamentos</span></button>
+      <button id="card-discount" type="button" class="card" data-indicador="Descontos" aria-pressed="false" disabled><small>Descontos</small><strong id="discount">—</strong><span class="card-hint">Abrir lançamentos</span></button>
+      <button id="card-net" type="button" class="card" data-indicador="Valor líquido" aria-pressed="false" disabled><small>Valor líquido</small><strong id="net">—</strong><span class="card-hint">Abrir lançamentos</span></button>
     </section>
     <section class="panel">
       <h2>Evolução por mês, bloco e modalidade</h2>
+      <p class="muted">Selecione um indicador acima ou um grupo abaixo para abrir os lançamentos correspondentes.</p>
       <div class="table-wrap">
         <table id="summary">
-          <thead><tr><th>Período</th><th>Modalidade</th><th>Bloco</th><th>Tipo de repasse</th><th>Quantidade</th><th>Líquido</th></tr></thead>
+          <thead><tr><th>Período</th><th>Modalidade</th><th>Bloco</th><th>Tipo de repasse</th><th>Quantidade</th><th>Líquido</th><th>Lançamentos</th></tr></thead>
           <tbody id="summary-rows"></tbody>
         </table>
       </div>
     </section>
-    <section class="panel">
-      <h2>Pagamentos</h2>
+    <section id="payments-section" class="panel" aria-labelledby="payments-title">
+      <h2 id="payments-title" tabindex="-1">Pagamentos</h2>
+      <div id="payments-scope" class="scope-bar" hidden>
+        <p id="payments-scope-text"></p>
+        <button id="clear-group" type="button" class="secondary" hidden>Mostrar todos do recorte</button>
+      </div>
+      <p id="payments-status" class="status" role="status"></p>
       <p id="coverage" class="muted"></p>
       <div class="table-wrap">
         <table id="payments">
@@ -180,6 +198,15 @@ function moeda(valor) {
 
 function mesTexto(ano, mes) {
   return String(mes).padStart(2, '0') + '/' + ano;
+}
+
+function mesIso(ano, mes) {
+  return String(ano).padStart(4, '0') + '-' + String(mes).padStart(2, '0');
+}
+
+function mesDoIso(limite) {
+  const [ano, mes] = limite.split('-');
+  return mesTexto(ano, mes);
 }
 
 function nomeModalidade(tipo) {
@@ -313,6 +340,83 @@ function dadosDoResumo(item) {
   ];
 }
 
+function filtrosDoGrupo(filtrosBase, item) {
+  const parametros = new URLSearchParams();
+  const competencia = mesIso(item.ano, item.mes);
+  parametros.set('de', competencia);
+  parametros.set('ate', competencia);
+  const municipio = filtrosBase.parametros.get('municipio');
+  if (municipio) parametros.set('municipio', municipio);
+  parametros.set('tipoConsulta', String(item.tipoConsulta));
+  parametros.set('bloco', item.bloco);
+  parametros.set('tipoRepasse', item.tipoRepasse);
+  return {parametros, municipio: filtrosBase.municipio, grupo: item};
+}
+
+function botoesIndicadores() {
+  return document.querySelectorAll('.cards button.card');
+}
+
+function definirIndicadoresHabilitados(habilitado) {
+  for (const botao of botoesIndicadores()) {
+    botao.disabled = !habilitado;
+    if (!habilitado) botao.setAttribute('aria-pressed', 'false');
+  }
+}
+
+function destacarSelecao(botaoIndicador, linhaResumo) {
+  for (const botao of botoesIndicadores()) {
+    botao.setAttribute('aria-pressed', String(botao === botaoIndicador));
+  }
+  for (const tr of $('summary-rows').querySelectorAll('tr.summary-row')) {
+    const selecionada = tr === linhaResumo;
+    tr.classList.toggle('selected', selecionada);
+    const acao = tr.querySelector('button[data-acao="ver-grupo"]');
+    if (acao) acao.setAttribute('aria-pressed', String(selecionada));
+  }
+}
+
+function textoCobertura(cobertura) {
+  return 'Meses consultados por modalidade: ' + inteiros.format(cobertura.cobertos.length)
+    + ' · ainda ausentes: ' + inteiros.format(cobertura.faltantes.length) + '.';
+}
+
+function atualizarBarraDeEscopo(filtros, cobertura, total, grupoAtivo) {
+  const resumoFiltros = filtrosDoRelatorio(filtros, cobertura);
+  const rotulo = grupoAtivo ? 'Grupo selecionado: ' : 'Recorte exibido: ';
+  $('payments-scope-text').textContent = rotulo + resumoFiltros + ' (' + inteiros.format(total) + ' lançamentos).';
+  $('clear-group').hidden = !grupoAtivo;
+  $('payments-scope').hidden = false;
+}
+
+function focarPagamentos() {
+  $('payments-section').scrollIntoView({behavior: 'smooth', block: 'start'});
+  $('payments-title').focus({preventScroll: true});
+}
+
+function linhaResumo(item) {
+  const botao = document.createElement('button');
+  botao.type = 'button';
+  botao.className = 'secondary';
+  botao.dataset.acao = 'ver-grupo';
+  botao.setAttribute('aria-pressed', 'false');
+  botao.textContent = 'Ver lançamentos';
+  botao.setAttribute('aria-label', 'Ver lançamentos de ' + mesTexto(item.ano, item.mes) + ', '
+    + nomeModalidade(item.tipoConsulta) + ', ' + item.bloco + ', ' + item.tipoRepasse);
+  const tr = linha([...dadosDoResumo(item), moeda(item.liquidoCentavos), botao]);
+  tr.className = 'summary-row';
+  const selecionar = () => abrirPagamentosDoGrupo(item, tr);
+  botao.addEventListener('click', evento => {
+    evento.stopPropagation();
+    selecionar();
+  });
+  tr.addEventListener('click', () => {
+    if (window.getSelection()?.toString()) return;
+    selecionar();
+  });
+  return tr;
+}
+
 function exibirPagina(consulta, pagina) {
   const linhas = document.createDocumentFragment();
   for (const item of pagina.itens) linhas.append(linhaPagamento(item));
@@ -321,14 +425,92 @@ function exibirPagina(consulta, pagina) {
   $('more').hidden = !pagina.itens.length || consulta.deslocamento >= pagina.total;
 }
 
+async function carregarPagamentosDoEscopo(consulta, filtros, grupoAtivo, mensagemCarregamento) {
+  consulta.pagamentosControle?.abort();
+  consulta.pagamentosControle = new AbortController();
+  const {signal} = consulta.pagamentosControle;
+  consulta.filtrosPagamentos = filtros;
+  consulta.grupoAtivo = grupoAtivo;
+  consulta.deslocamento = 0;
+  consulta.erroPagamentos = false;
+  $('payments-rows').replaceChildren();
+  $('more').hidden = true;
+  $('payments-status').textContent = mensagemCarregamento;
+  try {
+    const [pagina, cobertura] = await Promise.all([
+      consultarPagina(filtros, 100, 0, signal),
+      grupoAtivo ? consultar('/api/cobertura/recorte', filtros, signal) : Promise.resolve(consulta.cobertura)
+    ]);
+    if (signal.aborted || consultaAtual !== consulta) return;
+    exibirPagina(consulta, pagina);
+    $('coverage').textContent = textoCobertura(cobertura);
+    atualizarBarraDeEscopo(filtros, cobertura, pagina.total, grupoAtivo);
+    $('payments-status').textContent = '';
+  } catch (erro) {
+    if (!signal.aborted && consultaAtual === consulta) {
+      consulta.erroPagamentos = true;
+      $('payments-scope-text').textContent = grupoAtivo
+        ? 'Não foi possível carregar os lançamentos do grupo selecionado.'
+        : 'Não foi possível carregar os lançamentos do recorte completo.';
+      $('payments-status').textContent = 'Falha ao carregar lançamentos: ' + erro.message;
+      $('clear-group').hidden = !grupoAtivo;
+      $('payments-scope').hidden = false;
+    }
+  }
+}
+
+function abrirPagamentosDoGrupo(item, tr) {
+  const consulta = consultaAtual;
+  if (!consulta?.concluida) return;
+  destacarSelecao(null, tr);
+  focarPagamentos();
+  carregarPagamentosDoEscopo(
+    consulta,
+    filtrosDoGrupo(consulta.filtros, item),
+    item,
+    'Carregando lançamentos do grupo selecionado…'
+  );
+}
+
+function abrirPagamentosDoRecorte(botaoIndicador) {
+  const consulta = consultaAtual;
+  if (!consulta?.concluida) return;
+  const precisaRecarregar = Boolean(consulta.grupoAtivo || consulta.erroPagamentos);
+  destacarSelecao(botaoIndicador || null, null);
+  focarPagamentos();
+  if (precisaRecarregar) {
+    carregarPagamentosDoEscopo(
+      consulta,
+      consulta.filtros,
+      null,
+      'Carregando lançamentos do recorte completo…'
+    );
+  }
+}
+
 async function carregarConsulta(filtros = parametrosDosFiltros()) {
   consultaAtual?.controle.abort();
+  consultaAtual?.pagamentosControle?.abort();
   fecharRelatorio(false);
-  const consulta = {filtros, controle: new AbortController(), deslocamento: 0, concluida: false};
+  const consulta = {
+    filtros,
+    filtrosPagamentos: filtros,
+    grupoAtivo: null,
+    cobertura: null,
+    erroPagamentos: false,
+    controle: new AbortController(),
+    pagamentosControle: new AbortController(),
+    deslocamento: 0,
+    concluida: false
+  };
   consultaAtual = consulta;
   const {signal} = consulta.controle;
   $('status').textContent = 'Consultando o banco local…';
+  $('payments-status').textContent = '';
+  $('payments-scope').hidden = true;
+  $('clear-group').hidden = true;
   $('open-report').disabled = true;
+  definirIndicadoresHabilitados(false);
   $('more').hidden = true;
   $('summary-rows').replaceChildren();
   $('payments-rows').replaceChildren();
@@ -343,19 +525,21 @@ async function carregarConsulta(filtros = parametrosDosFiltros()) {
     ]);
     if (signal.aborted) return;
 
+    consulta.cobertura = cobertura;
     $('count').textContent = inteiros.format(totais.quantidade);
     $('gross').textContent = moeda(totais.brutoCentavos);
     $('discount').textContent = moeda(totais.descontoCentavos);
     $('net').textContent = moeda(totais.liquidoCentavos);
     const linhas = document.createDocumentFragment();
-    for (const item of resumo) linhas.append(linha([...dadosDoResumo(item), moeda(item.liquidoCentavos)]));
+    for (const item of resumo) linhas.append(linhaResumo(item));
     $('summary-rows').replaceChildren(linhas);
     exibirPagina(consulta, pagina);
-    $('coverage').textContent = 'Meses consultados por modalidade: ' + inteiros.format(cobertura.cobertos.length)
-      + ' · ainda ausentes: ' + inteiros.format(cobertura.faltantes.length) + '.';
+    $('coverage').textContent = textoCobertura(cobertura);
+    atualizarBarraDeEscopo(filtros, cobertura, pagina.total, null);
     $('status').textContent = inteiros.format(totais.quantidade) + ' lançamentos encontrados.';
     consulta.concluida = true;
     $('open-report').disabled = false;
+    definirIndicadoresHabilitados(true);
   } catch (erro) {
     if (!signal.aborted) $('status').textContent = 'Falha ao consultar: ' + erro.message;
   }
@@ -365,12 +549,17 @@ async function carregarMais() {
   const consulta = consultaAtual;
   if (!consulta?.concluida || $('more').disabled) return;
   $('more').disabled = true;
-  const {signal} = consulta.controle;
+  const {signal} = consulta.pagamentosControle;
   try {
-    const pagina = await consultarPagina(consulta.filtros, 100, consulta.deslocamento, signal);
-    if (!signal.aborted) exibirPagina(consulta, pagina);
+    const pagina = await consultarPagina(consulta.filtrosPagamentos, 100, consulta.deslocamento, signal);
+    if (!signal.aborted && consultaAtual === consulta) {
+      $('payments-status').textContent = '';
+      exibirPagina(consulta, pagina);
+    }
   } catch (erro) {
-    if (!signal.aborted) $('status').textContent = 'Falha ao carregar mais pagamentos: ' + erro.message;
+    if (!signal.aborted && consultaAtual === consulta) {
+      $('payments-status').textContent = 'Falha ao carregar mais pagamentos: ' + erro.message;
+    }
   } finally {
     $('more').disabled = false;
   }
@@ -450,10 +639,9 @@ function mostrarCobertura(cobertura) {
 }
 
 function filtrosDoRelatorio(filtros, cobertura) {
-  const periodo = [cobertura.de, cobertura.ate].map(limite => {
-    const [ano, mes] = limite.split('-');
-    return mesTexto(ano, mes);
-  }).join(' a ');
+  const periodo = cobertura.de === cobertura.ate
+    ? mesDoIso(cobertura.de)
+    : mesDoIso(cobertura.de) + ' a ' + mesDoIso(cobertura.ate);
   const selecionados = filtros.parametros.getAll('tipoConsulta');
   const modalidades = selecionados.length ? selecionados.map(nomeModalidade).join(', ') : 'Todas as modalidades';
   const partes = [periodo, filtros.municipio, modalidades];
@@ -597,6 +785,10 @@ $('filters').addEventListener('submit', evento => {
   evento.preventDefault();
   carregarConsulta();
 });
+for (const botao of botoesIndicadores()) {
+  botao.addEventListener('click', () => abrirPagamentosDoRecorte(botao));
+}
+$('clear-group').addEventListener('click', () => abrirPagamentosDoRecorte(null));
 $('more').addEventListener('click', carregarMais);
 $('open-report').addEventListener('click', abrirRelatorio);
 $('close-report').addEventListener('click', () => fecharRelatorio(true));

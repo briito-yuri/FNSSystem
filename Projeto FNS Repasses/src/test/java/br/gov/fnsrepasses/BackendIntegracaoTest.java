@@ -74,6 +74,10 @@ class BackendIntegracaoTest {
             assertTrue(interfaceLocal.headers().firstValue("Content-Type").orElse("").startsWith("text/html"));
             assertTrue(interfaceLocal.body().contains("Atualizar dados do FNS"));
             assertTrue(interfaceLocal.body().contains("Imprimir relatório"));
+            assertTrue(interfaceLocal.body().contains("card-count"));
+            assertTrue(interfaceLocal.body().contains("card-net"));
+            assertTrue(interfaceLocal.body().contains("Mostrar todos do recorte"));
+            assertTrue(interfaceLocal.body().contains("Ver lançamentos"));
 
             JsonNode opcoes = consultar(porta, "/api/opcoes");
             assertEquals(102, opcoes.path("municipios").size());
@@ -375,6 +379,66 @@ class BackendIntegracaoTest {
             var linhaHistorica = consultar(porta, "/api/repasses" + filtroHistorico).path("itens").get(0);
             assertEquals(2004, linhaHistorica.path("ano").asInt());
             assertEquals("2", linhaHistorica.path("repasse").path("detalhes").path("codigoBloco").asText());
+        }
+    }
+
+    @Test
+    void navegaDeCadaGrupoDoResumoParaOsLancamentosComOsMesmosFiltros() throws Exception {
+        var municipalManutencao = new Repasse("2700102", "Água Branca", "Manutenção", "Municipal",
+                120L, 20L, 100, Map.of("numeroOrdemBancaria", "OB-1"));
+        var municipalSemBloco = new Repasse("2700102", "Água Branca", "Sem bloco informado pelo FNS", "OUTROS",
+                300L, 0L, 300, Map.of("numeroOrdemBancaria", "OB-2"));
+        var estadualEstrutura = new Repasse("AL", "Fundo Estadual de Saúde de Alagoas", "Estruturação", "Estadual",
+                550L, 50L, 500, Map.of("numeroOrdemBancaria", "OB-3"));
+        var estadualManutencao = new Repasse("AL", "Fundo Estadual de Saúde de Alagoas", "Manutenção", "Estadual",
+                700L, 0L, 700, Map.of("numeroOrdemBancaria", "OB-4"));
+        repositorio.substituir(List.of(
+                particao(JANEIRO, 2, municipalManutencao, estadualEstrutura),
+                particao(JANEIRO, 3, municipalSemBloco),
+                particao(FEVEREIRO, 2, estadualManutencao)
+        ));
+        try (var atualizador = new Atualizador(meses -> BackendIntegracaoTest::particao, repositorio, banco, RELOGIO);
+             var servidor = new ServidorLocal(0, repositorio, atualizador)) {
+            int porta = servidor.iniciar();
+
+            for (String municipio : List.of("", "AL", "2700102")) {
+                String sufixoMunicipio = municipio.isEmpty() ? "" : "&municipio=" + municipio;
+                String recorteBase = "?de=2020-01&ate=2020-02&tipoConsulta=2&tipoConsulta=3" + sufixoMunicipio;
+                JsonNode totais = consultar(porta, "/api/totais" + recorteBase);
+                JsonNode resumo = consultar(porta, "/api/resumo" + recorteBase);
+                JsonNode paginaBase = consultar(porta, "/api/repasses" + recorteBase);
+                assertEquals(totais.path("quantidade").asLong(), paginaBase.path("total").asLong());
+
+                long somaGrupos = 0;
+                for (JsonNode grupo : resumo) {
+                    String mes = String.format("%04d-%02d", grupo.path("ano").asInt(), grupo.path("mes").asInt());
+                    String blocoCodificado = java.net.URLEncoder.encode(grupo.path("bloco").asText(),
+                            java.nio.charset.StandardCharsets.UTF_8);
+                    String tipoCodificado = java.net.URLEncoder.encode(grupo.path("tipoRepasse").asText(),
+                            java.nio.charset.StandardCharsets.UTF_8);
+                    String filtroGrupo = "?de=" + mes + "&ate=" + mes
+                            + sufixoMunicipio
+                            + "&tipoConsulta=" + grupo.path("tipoConsulta").asInt()
+                            + "&bloco=" + blocoCodificado
+                            + "&tipoRepasse=" + tipoCodificado;
+
+                    JsonNode paginaGrupo = consultar(porta, "/api/repasses" + filtroGrupo);
+                    assertEquals(grupo.path("quantidade").asLong(), paginaGrupo.path("total").asLong());
+                    long liquidoGrupo = StreamSupport.stream(paginaGrupo.path("itens").spliterator(), false)
+                            .mapToLong(item -> item.path("repasse").path("liquidoCentavos").asLong())
+                            .sum();
+                    assertEquals(grupo.path("liquidoCentavos").asLong(), liquidoGrupo);
+                    if ("AL".equals(municipio)) {
+                        paginaGrupo.path("itens").forEach(item ->
+                                assertEquals("AL", item.path("repasse").path("codigoMunicipio").asText()));
+                    } else if ("2700102".equals(municipio)) {
+                        paginaGrupo.path("itens").forEach(item ->
+                                assertEquals("2700102", item.path("repasse").path("codigoMunicipio").asText()));
+                    }
+                    somaGrupos += paginaGrupo.path("total").asLong();
+                }
+                assertEquals(totais.path("quantidade").asLong(), somaGrupos);
+            }
         }
     }
 
