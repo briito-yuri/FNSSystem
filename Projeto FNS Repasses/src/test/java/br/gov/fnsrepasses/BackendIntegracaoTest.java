@@ -168,6 +168,65 @@ class BackendIntegracaoTest {
     }
 
     @Test
+    void distingueCompetenciasAusentesDeCompetenciasGravadasSemPagamentos() throws Exception {
+        repositorio.substituir(List.of(particao(JANEIRO), particao(FEVEREIRO, 3, repasse(500)),
+                particao(YearMonth.of(2019, 12), repasse(100))));
+        try (var atualizador = new Atualizador(meses -> BackendIntegracaoTest::particao, repositorio, banco, RELOGIO);
+             var servidor = new ServidorLocal(0, repositorio, atualizador)) {
+            int porta = servidor.iniciar();
+            String rota = "/api/cobertura/recorte?de=2020&ate=2020&municipio=AL&bloco=estrutura&tipoRepasse=estadual";
+            JsonNode recorte = consultar(porta, rota);
+            assertEquals("2020-01", recorte.path("de").asText());
+            assertEquals("2020-02", recorte.path("ate").asText());
+            assertEquals(Set.of("1/2", "2/3"), periodosCobertos(recorte.path("cobertos")));
+            assertEquals(0, recorte.path("cobertos").get(0).path("quantidade").asInt(-1));
+            assertEquals(1, recorte.path("cobertos").get(1).path("quantidade").asInt());
+            assertEquals("Fonte de teste", recorte.path("cobertos").get(0).path("fonte").asText());
+            assertEquals(Set.of("1/3", "2/2"), periodosCobertos(recorte.path("faltantes")));
+
+            JsonNode outraModalidade = consultar(porta, rota + "&tipoConsulta=3");
+            assertEquals(Set.of("2/3"), periodosCobertos(outraModalidade.path("cobertos")));
+            assertEquals(Set.of("1/3"), periodosCobertos(outraModalidade.path("faltantes")));
+
+            JsonNode historico = consultar(porta, "/api/cobertura");
+            assertTrue(historico.isArray());
+            assertEquals(Set.of("12/2", "1/2", "2/3"), periodosCobertos(historico));
+        }
+    }
+
+    @Test
+    void defineLimitesDaCoberturaComFiltrosDeAnoMesEOuDatasOmitidas() throws Exception {
+        repositorio.substituir(List.of(particao(YearMonth.of(2019, 12)), particao(FEVEREIRO, 3)));
+        try (var atualizador = new Atualizador(meses -> BackendIntegracaoTest::particao, repositorio, banco, RELOGIO);
+             var servidor = new ServidorLocal(0, repositorio, atualizador)) {
+            int porta = servidor.iniciar();
+            String rota = "/api/cobertura/recorte";
+
+            JsonNode historicoFaf = consultar(porta, rota + "?tipoConsulta=2");
+            assertEquals("2019-12", historicoFaf.path("de").asText());
+            assertEquals("2020-02", historicoFaf.path("ate").asText());
+            assertEquals(Set.of("1/2", "2/2"), periodosCobertos(historicoFaf.path("faltantes")));
+
+            JsonNode historicoOutros = consultar(porta, rota + "?tipoConsulta=3");
+            assertEquals("2020-02", historicoOutros.path("de").asText());
+            assertTrue(historicoOutros.path("faltantes").isEmpty());
+
+            JsonNode anoMes = consultar(porta, rota + "?ano=2019&mes=12");
+            assertEquals("2019-12", anoMes.path("de").asText());
+            assertEquals("2019-12", anoMes.path("ate").asText());
+            assertEquals(Set.of("12/2"), periodosCobertos(anoMes.path("cobertos")));
+            assertEquals(Set.of("12/3"), periodosCobertos(anoMes.path("faltantes")));
+
+            JsonNode antesDoHistorico = consultar(porta, rota + "?ate=2018-06");
+            assertEquals("2018-06", antesDoHistorico.path("de").asText());
+            assertEquals(Set.of("6/2", "6/3"), periodosCobertos(antesDoHistorico.path("faltantes")));
+
+            assertEquals(400, enviar(porta, rota + "?de=2020-02&ate=2020-01", false).statusCode());
+            assertEquals(400, enviar(porta, rota + "?mes=13", false).statusCode());
+        }
+    }
+
+    @Test
     void reverteSubstituicaoQuandoOBancoRejeitaUmaNovaLinha() throws Exception {
         repositorio.substituir(List.of(particao(JANEIRO, repasse(100))));
         var invalido = new Repasse("2700102", "Água Branca", " ", "Municipal",

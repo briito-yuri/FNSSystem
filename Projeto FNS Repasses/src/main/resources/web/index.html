@@ -1,46 +1,614 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>FNS Repasses — Alagoas</title>
   <style>
-    :root{font:16px system-ui,sans-serif;color:#172b3a;background:#f3f6f8}*{box-sizing:border-box}body{margin:0}header{background:#073b55;color:white;padding:1.2rem max(1rem,calc((100% - 1180px)/2))}header h1{margin:0;font-size:1.5rem}header p{margin:.3rem 0 0;color:#c9dce5}main{max-width:1180px;margin:1.5rem auto;padding:0 1rem}.panel,.card{background:white;border:1px solid #d8e1e6;border-radius:10px;padding:1rem;margin-bottom:1rem}.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.8rem;align-items:end}label{display:grid;gap:.3rem;font-size:.85rem;font-weight:650}input,select,button{font:inherit;padding:.6rem;border:1px solid #b8c8d1;border-radius:6px;background:#fff;color:#172b3a}select[multiple]{min-height:5rem}button{background:#08644f;color:#fff;border:0;font-weight:700;cursor:pointer}button.secondary{background:#31566b}button:disabled{opacity:.5;cursor:wait}.actions{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.9rem}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.8rem}.card small{color:#536978}.card strong{display:block;font-size:1.35rem;margin-top:.35rem}.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:.9rem}th,td{text-align:left;padding:.55rem;border-bottom:1px solid #e0e7eb;white-space:nowrap}th{background:#eef3f5}.status{min-height:1.5rem;color:#31566b}#report{display:none}.muted{color:#526a79;font-size:.85rem}@media print{body{background:white}header,form,.actions,#status, #coverage{display:none!important}main{max-width:none;margin:0;padding:0}.panel,.card{border:0;padding:.25rem}.cards{grid-template-columns:repeat(4,1fr)}#report{display:block}#payments th:last-child,#payments td:last-child{white-space:normal}}
+    :root{font:16px system-ui,sans-serif;color:#172b3a;background:#f3f6f8}
+    *{box-sizing:border-box}
+    [hidden]{display:none!important}
+    body{margin:0}
+    header{background:#073b55;color:white;padding:1.2rem max(1rem,calc((100% - 1180px)/2))}
+    header h1{margin:0;font-size:1.5rem}
+    header p{margin:.3rem 0 0;color:#c9dce5}
+    main{max-width:1180px;margin:1.5rem auto;padding:0 1rem}
+    .panel,.card{background:white;border:1px solid #d8e1e6;border-radius:10px;padding:1rem;margin-bottom:1rem}
+    .filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.8rem;align-items:end}
+    label{display:grid;gap:.3rem;font-size:.85rem;font-weight:650}
+    input,select,button{font:inherit;padding:.6rem;border:1px solid #b8c8d1;border-radius:6px;background:#fff;color:#172b3a}
+    select[multiple]{min-height:5rem}
+    button{background:#08644f;color:#fff;border:0;font-weight:700;cursor:pointer}
+    button.secondary{background:#31566b}
+    button:disabled{opacity:.5;cursor:default}
+    .actions{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.9rem}
+    .report-actions{align-items:end}
+    .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.8rem}
+    .card small,.muted{color:#536978}
+    .card strong{display:block;font-size:1.35rem;margin-top:.35rem}
+    .muted{font-size:.85rem}
+    .table-wrap{overflow:auto}
+    table{border-collapse:collapse;width:100%;font-size:.9rem}
+    th,td{text-align:left;padding:.55rem;border-bottom:1px solid #e0e7eb;white-space:nowrap}
+    th{background:#eef3f5}
+    .status{color:#31566b}
+    .status:empty{display:none}
+    .coverage-notice{border-left:3px solid #bf852e;padding-left:.75rem}
+    #report-content h3{margin-top:1.5rem}
+    #report-coverage ul{padding-inline-start:1.5rem}
+    #report-title:focus{outline-offset:.25rem}
+    dialog{width:min(42rem,calc(100% - 2rem));max-height:calc(100% - 2rem);border:1px solid #b8c8d1;border-radius:10px;color:#172b3a}
+    dialog::backdrop{background:#172b3a99}
+    dialog h2{margin-top:0}
+    .fields{display:grid;grid-template-columns:minmax(8rem,1fr) minmax(0,2fr);gap:.45rem .8rem}
+    .fields dt{font-weight:650}
+    .fields dd{margin:0;overflow-wrap:anywhere}
+    #print-required{display:none}
+    @media print{
+      body{background:white}
+      header,#dashboard,#payment-detail,.report-actions,#report-title,#report-status{display:none!important}
+      body:not(.report-ready) #report{display:none!important}
+      body:not(.report-ready) #print-required{display:block}
+      main{max-width:none;margin:0;padding:0}
+      #report{border:0;padding:0}
+      #report .table-wrap{overflow:visible}
+      #report table{font-size:9pt}
+      #report th,#report td{white-space:normal;padding:.25rem;overflow-wrap:anywhere}
+      #report thead{display:table-header-group}
+      #report tr{break-inside:avoid}
+    }
   </style>
 </head>
 <body>
 <header><h1>FNS Repasses · Alagoas</h1><p>Consulta local dos pagamentos armazenados em SQLite</p></header>
 <main>
-  <form id="filters" class="panel">
-    <div class="filters">
-      <label>De<input id="de" type="month" value="2020-01"></label>
-      <label>Até<input id="ate" type="month"></label>
-      <label>Município<select id="municipio"><option value="">Todos de Alagoas</option></select></label>
-      <label>Modalidades<select id="tipos" multiple><option value="2" selected>Fundo a Fundo</option><option value="3" selected>Outros Pagamentos</option></select></label>
-      <label>Blocos<select id="blocos" multiple></select></label>
-      <label>Tipo de repasse<select id="repasses" multiple></select></label>
+  <div id="dashboard">
+    <form id="filters" class="panel">
+      <div class="filters">
+        <label>De<input id="de" type="month" value="2020-01"></label>
+        <label>Até<input id="ate" type="month"></label>
+        <label>Município<select id="municipio"><option value="">Todos de Alagoas</option></select></label>
+        <label>Modalidades<select id="tipos" multiple><option value="2" selected>Fundo a Fundo</option><option value="3" selected>Outros Pagamentos</option></select></label>
+        <label>Blocos<select id="blocos" multiple></select></label>
+        <label>Tipo de repasse<select id="repasses" multiple></select></label>
+      </div>
+      <div class="actions">
+        <button type="submit">Consultar</button>
+        <button id="refresh" type="button" class="secondary">Atualizar dados do FNS</button>
+        <button id="open-report" type="button" class="secondary" disabled>Preparar relatório</button>
+      </div>
+      <p id="status" class="status" role="status"></p>
+      <p id="update-status" class="status" role="status"></p>
+    </form>
+    <section class="cards" aria-label="Indicadores">
+      <article class="card"><small>Lançamentos</small><strong id="count">—</strong></article>
+      <article class="card"><small>Valor bruto</small><strong id="gross">—</strong></article>
+      <article class="card"><small>Descontos</small><strong id="discount">—</strong></article>
+      <article class="card"><small>Valor líquido</small><strong id="net">—</strong></article>
+    </section>
+    <section class="panel">
+      <h2>Evolução por mês, bloco e modalidade</h2>
+      <div class="table-wrap">
+        <table id="summary">
+          <thead><tr><th>Período</th><th>Modalidade</th><th>Bloco</th><th>Tipo de repasse</th><th>Quantidade</th><th>Líquido</th></tr></thead>
+          <tbody id="summary-rows"></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Pagamentos</h2>
+      <p id="coverage" class="muted"></p>
+      <div class="table-wrap">
+        <table id="payments">
+          <thead><tr><th>Período</th><th>Município</th><th>Modalidade</th><th>Bloco</th><th>Tipo</th><th>Ordem bancária</th><th>Valor líquido</th><th>Detalhe</th></tr></thead>
+          <tbody id="payments-rows"></tbody>
+        </table>
+      </div>
+      <div class="actions"><button id="more" type="button" class="secondary" hidden>Carregar mais</button></div>
+    </section>
+  </div>
+  <section id="report" class="panel" aria-labelledby="report-title" hidden>
+    <h2 id="report-title" tabindex="-1">Prévia do relatório de repasses</h2>
+    <div class="actions report-actions">
+      <label>Formato
+        <select id="report-format">
+          <option value="resumido">Resumido</option>
+          <option value="detalhado">Detalhado</option>
+        </select>
+      </label>
+      <button id="print" type="button" disabled>Imprimir relatório</button>
+      <button id="retry-report" type="button" class="secondary" hidden>Tentar novamente</button>
+      <button id="close-report" type="button" class="secondary">Fechar prévia</button>
     </div>
-    <div class="actions"><button type="submit">Consultar</button><button id="refresh" type="button" class="secondary">Atualizar dados do FNS</button><button id="print" type="button" class="secondary">Imprimir relatório</button></div>
-    <p id="status" class="status" role="status"></p>
-  </form>
-  <section id="report"><h2>Relatório de repasses</h2><p id="report-meta"></p></section>
-  <section class="cards" aria-label="Indicadores">
-    <article class="card"><small>Lançamentos</small><strong id="count">—</strong></article>
-    <article class="card"><small>Valor bruto</small><strong id="gross">—</strong></article>
-    <article class="card"><small>Descontos</small><strong id="discount">—</strong></article>
-    <article class="card"><small>Valor líquido</small><strong id="net">—</strong></article>
+    <p id="report-status" class="status" role="status"></p>
+    <div id="report-content" hidden>
+      <h3 id="report-name"></h3>
+      <p id="report-meta"></p>
+      <dl id="report-totals" class="fields"></dl>
+      <div id="report-coverage"></div>
+      <p id="report-source" class="muted"></p>
+      <p id="report-generated" class="muted"></p>
+      <p id="report-empty" hidden>Nenhum lançamento corresponde aos filtros aplicados.</p>
+      <div id="report-table-wrap" class="table-wrap">
+        <table id="report-table"><thead id="report-table-head"></thead><tbody id="report-table-body"></tbody></table>
+      </div>
+    </div>
   </section>
-  <section class="panel"><h2>Evolução por mês, bloco e modalidade</h2><div class="table-wrap"><table id="summary"><thead><tr><th>Período</th><th>Modalidade</th><th>Bloco</th><th>Tipo de repasse</th><th>Quantidade</th><th>Líquido</th></tr></thead><tbody></tbody></table></div></section>
-  <section class="panel"><h2>Pagamentos</h2><p id="coverage" class="muted"></p><div class="table-wrap"><table id="payments"><thead><tr><th>Data</th><th>Município</th><th>Modalidade</th><th>Bloco</th><th>Tipo</th><th>Ordem bancária</th><th>Valor líquido</th></tr></thead><tbody></tbody></table></div><div class="actions"><button id="more" type="button" class="secondary">Carregar mais</button></div></section>
+  <p id="print-required">Prepare um relatório completo no painel antes de imprimir.</p>
 </main>
+<dialog id="payment-detail" aria-labelledby="payment-title">
+  <h2 id="payment-title">Detalhes do lançamento</h2>
+  <dl id="payment-fields" class="fields"></dl>
+  <p id="payment-empty" hidden>O FNS não forneceu informações adicionais para este lançamento.</p>
+  <form method="dialog"><button type="submit" class="secondary" autofocus>Fechar</button></form>
+</dialog>
 <script>
-const $=id=>document.getElementById(id), money=n=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format((n||0)/100), names={2:'Fundo a Fundo',3:'Outros Pagamentos'};let offset=0,lastQuery='',currentFilters={};
-function selected(id){return [...$(id).selectedOptions].map(x=>x.value)}
-function query(){const p=new URLSearchParams;for(const id of ['de','ate'])if($(id).value)p.set(id,$(id).value);if($('municipio').value)p.set('municipio',$('municipio').value);for(const [id,key] of [['tipos','tipoConsulta'],['blocos','bloco'],['repasses','tipoRepasse']])selected(id).forEach(v=>p.append(key,v));return p}
-async function get(path){const r=await fetch(path);if(!r.ok)throw Error('API HTTP '+r.status);return r.json()}
-async function populate(){const o=await get('/api/opcoes');for(const m of [o.fundoEstadual,...o.municipios]){const x=document.createElement('option');x.value=m.codigo;x.textContent=m.nome;$('municipio').append(x)}for(const [id,items] of [['blocos',o.blocos],['repasses',o.tiposRepasse]])for(const text of items){const x=document.createElement('option');x.value=text;x.textContent=text;$(id).append(x)}}
-function tr(cells){const row=document.createElement('tr');cells.forEach(v=>{const td=document.createElement('td');td.textContent=v??'';row.append(td)});return row}
-async function load(reset=true){if(reset){offset=0;$('summary').querySelector('tbody').replaceChildren();$('payments').querySelector('tbody').replaceChildren()}const p=query();currentFilters=p.toString();$('status').textContent='Consultando o banco local…';try{const [totals,summary,page,cov]=await Promise.all([get('/api/totais?'+p),get('/api/resumo?'+p),get('/api/repasses?'+p+'&limite=100&deslocamento='+offset),get('/api/cobertura')]);$('count').textContent=totals.quantidade.toLocaleString('pt-BR');$('gross').textContent=money(totals.brutoCentavos);$('discount').textContent=money(totals.descontoCentavos);$('net').textContent=money(totals.liquidoCentavos);const monthMatch=x=>(!$('de').value||`${x.ano}-${String(x.mes).padStart(2,'0')}`>=$('de').value)&&(!$('ate').value||`${x.ano}-${String(x.mes).padStart(2,'0')}`<=$('ate').value);const fonte=cov.filter(monthMatch).map(x=>`${names[x.tipoConsulta]||x.tipoConsulta}: ${x.fonte} (${new Date(x.atualizadaEm).toLocaleString('pt-BR')})`).slice(-4).join(' · ')||'sem cobertura importada no recorte';$('report-meta').textContent=`Filtros: ${$('de').value||'início'} a ${$('ate').value||'atual'} · ${$('municipio').selectedOptions[0].text} · ${selected('tipos').map(x=>names[x]).join(', ')||'todas modalidades'} · ${totals.quantidade} registros · ${money(totals.liquidoCentavos)} líquidos · fontes recentes: ${fonte} · relatório gerado em ${new Date().toLocaleString('pt-BR')}`;for(const r of summary)$('summary').querySelector('tbody').append(tr([`${String(r.mes).padStart(2,'0')}/${r.ano}`,names[r.tipoConsulta]||r.tipoConsulta,r.bloco,r.tipoRepasse,r.quantidade.toLocaleString('pt-BR'),money(r.liquidoCentavos)]));for(const x of page.itens){const d=x.repasse.detalhes||{};$('payments').querySelector('tbody').append(tr([`${String(x.mes).padStart(2,'0')}/${x.ano}`,x.repasse.municipio,names[x.tipoConsulta],x.repasse.bloco,x.repasse.tipoRepasse,d.numeroOrdemBancaria,money(x.repasse.liquidoCentavos)]))}offset+=page.itens.length;$('more').hidden=offset>=page.total;$('coverage').textContent=`Cobertura importada: ${cov.length} combinações mês/modalidade. A fonte e a data de atualização estão disponíveis na API /api/cobertura.`;$('status').textContent=`${totals.quantidade.toLocaleString('pt-BR')} lançamentos; consulta concluída.`}catch(e){$('status').textContent='Falha ao consultar: '+e.message}}
-$('filters').addEventListener('submit',e=>{e.preventDefault();load()});$('more').addEventListener('click',()=>load(false));$('print').addEventListener('click',()=>window.print());$('refresh').addEventListener('click',async()=>{const p=query();const url='/api/atualizacoes?'+p; $('refresh').disabled=true;$('status').textContent='Solicitando atualização ao FNS…';try{const r=await fetch(url,{method:'POST'});if(r.status===409)throw Error('Já existe uma atualização em andamento.');if(!r.ok)throw Error('API HTTP '+r.status);while(true){const s=await get('/api/atualizacoes');$('status').textContent=s.estado==='EM_ANDAMENTO'?`Atualizando ${s.periodoEmConsulta||''} · ${s.periodosConsultados}/${s.periodosSolicitados} períodos…`:s.estado==='CONCLUIDA'?'Atualização concluída.':'Atualização '+s.estado+': '+(s.mensagem||'consulte o log local');if(s.estado!=='EM_ANDAMENTO'){if(s.estado==='CONCLUIDA')await load();break}await new Promise(ok=>setTimeout(ok,1200))}}catch(e){$('status').textContent='Atualização não concluída: '+e.message}finally{$('refresh').disabled=false}});
-populate().then(load).catch(e=>$('status').textContent='Falha ao iniciar: '+e.message);
+const $ = id => document.getElementById(id);
+const inteiros = new Intl.NumberFormat('pt-BR');
+const reais = new Intl.NumberFormat('pt-BR', {style: 'currency', currency: 'BRL'});
+const dataHora = new Intl.DateTimeFormat('pt-BR', {dateStyle: 'short', timeStyle: 'short'});
+const nomes = {2: 'Fundo a Fundo', 3: 'Outros Pagamentos'};
+const camposPagamento = {
+  entidade: 'Entidade beneficiária',
+  cnpjOuCpfEntidade: 'CNPJ ou CPF',
+  esferaAdministrativa: 'Esfera administrativa',
+  numeroOrdemBancaria: 'Ordem bancária',
+  dataOrdemBancaria: 'Data da ordem bancária',
+  banco: 'Banco',
+  agencia: 'Agência',
+  conta: 'Conta',
+  tipoDocumentoPagamento: 'Tipo de documento de pagamento',
+  codigoBloco: 'Código do bloco',
+  componente: 'Componente',
+  acao: 'Ação',
+  codigoAcao: 'Código da ação',
+  competenciaParcela: 'Competência da parcela',
+  mesCompetencia: 'Mês de competência',
+  anoCompetencia: 'Ano de competência',
+  tipoRepasseEstado: 'Tipo de repasse estadual',
+  processo: 'Processo',
+  portaria: 'Portaria',
+  proposta: 'Proposta',
+  motivoRejeicao: 'Motivo de rejeição'
+};
+let consultaAtual;
+let requisicaoRelatorio;
+
+function moeda(valor) {
+  return valor == null ? '—' : reais.format(valor / 100);
+}
+
+function mesTexto(ano, mes) {
+  return String(mes).padStart(2, '0') + '/' + ano;
+}
+
+function nomeModalidade(tipo) {
+  return nomes[tipo] || String(tipo);
+}
+
+function somenteData(valor) {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(valor));
+  return partes ? partes[3] + '/' + partes[2] + '/' + partes[1] : valor;
+}
+
+function parametrosDosFiltros() {
+  const parametros = new URLSearchParams();
+  for (const id of ['de', 'ate', 'municipio']) {
+    if ($(id).value) parametros.set(id, $(id).value);
+  }
+  for (const [id, chave] of [['tipos', 'tipoConsulta'], ['blocos', 'bloco'], ['repasses', 'tipoRepasse']]) {
+    for (const opcao of $(id).selectedOptions) parametros.append(chave, opcao.value);
+  }
+  return {
+    parametros,
+    municipio: $('municipio').selectedOptions[0]?.text || 'Todos de Alagoas'
+  };
+}
+
+async function obter(rota, sinal) {
+  const resposta = await fetch(rota, {signal: sinal});
+  if (!resposta.ok) {
+    const problema = await resposta.json().catch(() => ({}));
+    throw Error(problema.erro || ('API HTTP ' + resposta.status));
+  }
+  return resposta.json();
+}
+
+function consultar(rota, filtros, sinal) {
+  return obter(rota + '?' + filtros.parametros, sinal);
+}
+
+function consultarPagina(filtros, limite, deslocamento, sinal) {
+  const parametros = new URLSearchParams(filtros.parametros);
+  parametros.set('limite', limite);
+  parametros.set('deslocamento', deslocamento);
+  return obter('/api/repasses?' + parametros, sinal);
+}
+
+function opcao(valor, nome) {
+  const item = document.createElement('option');
+  item.value = valor;
+  item.textContent = nome;
+  return item;
+}
+
+async function preencherFiltros() {
+  const opcoes = await obter('/api/opcoes');
+  for (const municipio of [opcoes.fundoEstadual, ...opcoes.municipios]) {
+    $('municipio').append(opcao(municipio.codigo, municipio.nome));
+  }
+  for (const [id, itens] of [['blocos', opcoes.blocos], ['repasses', opcoes.tiposRepasse]]) {
+    for (const texto of itens) $(id).append(opcao(texto, texto));
+  }
+}
+
+function linha(celulas, cabecalho = false) {
+  const tr = document.createElement('tr');
+  for (const valor of celulas) {
+    const td = document.createElement(cabecalho ? 'th' : 'td');
+    if (cabecalho) td.scope = 'col';
+    if (valor instanceof HTMLElement) td.append(valor);
+    else td.textContent = valor ?? '';
+    tr.append(td);
+  }
+  return tr;
+}
+
+function campos(destino, entradas) {
+  const elementos = document.createDocumentFragment();
+  for (const [nome, valor] of entradas) {
+    const dt = document.createElement('dt');
+    dt.textContent = nome;
+    const dd = document.createElement('dd');
+    dd.textContent = valor;
+    elementos.append(dt, dd);
+  }
+  $(destino).replaceChildren(elementos);
+}
+
+function mostrarPagamento(item) {
+  const repasse = item.repasse;
+  const detalhes = Object.entries(repasse.detalhes || {}).filter(([, valor]) => valor != null && valor !== '');
+  detalhes.sort(([a], [b]) => a.localeCompare(b, 'pt-BR'));
+  campos('payment-fields', [
+    ['Período', mesTexto(item.ano, item.mes)],
+    ['Município', repasse.municipio],
+    ['Código do município', repasse.codigoMunicipio],
+    ['Modalidade', nomeModalidade(item.tipoConsulta)],
+    ['Bloco', repasse.bloco],
+    ['Tipo de repasse', repasse.tipoRepasse],
+    ['Valor bruto', moeda(repasse.brutoCentavos)],
+    ['Descontos', moeda(repasse.descontoCentavos)],
+    ['Valor líquido', moeda(repasse.liquidoCentavos)],
+    ...detalhes.map(([chave, valor]) => [
+      Object.hasOwn(camposPagamento, chave) ? camposPagamento[chave] : chave.replace(/([a-z])([A-Z])/g, '$1 $2'),
+      chave === 'dataOrdemBancaria' ? somenteData(valor) : valor
+    ])
+  ]);
+  $('payment-empty').hidden = detalhes.length > 0;
+  $('payment-detail').showModal();
+}
+
+function dadosDaLinha(item) {
+  const repasse = item.repasse;
+  return [
+    mesTexto(item.ano, item.mes), repasse.municipio, nomeModalidade(item.tipoConsulta),
+    repasse.bloco, repasse.tipoRepasse, repasse.detalhes?.numeroOrdemBancaria
+  ];
+}
+
+function linhaPagamento(item) {
+  const botao = document.createElement('button');
+  botao.type = 'button';
+  botao.className = 'secondary';
+  botao.textContent = 'Ver detalhes';
+  botao.addEventListener('click', () => mostrarPagamento(item));
+  return linha([...dadosDaLinha(item), moeda(item.repasse.liquidoCentavos), botao]);
+}
+
+function dadosDoResumo(item) {
+  return [
+    mesTexto(item.ano, item.mes), nomeModalidade(item.tipoConsulta), item.bloco,
+    item.tipoRepasse, inteiros.format(item.quantidade)
+  ];
+}
+
+function exibirPagina(consulta, pagina) {
+  const linhas = document.createDocumentFragment();
+  for (const item of pagina.itens) linhas.append(linhaPagamento(item));
+  $('payments-rows').append(linhas);
+  consulta.deslocamento += pagina.itens.length;
+  $('more').hidden = !pagina.itens.length || consulta.deslocamento >= pagina.total;
+}
+
+async function carregarConsulta(filtros = parametrosDosFiltros()) {
+  consultaAtual?.controle.abort();
+  fecharRelatorio(false);
+  const consulta = {filtros, controle: new AbortController(), deslocamento: 0, concluida: false};
+  consultaAtual = consulta;
+  const {signal} = consulta.controle;
+  $('status').textContent = 'Consultando o banco local…';
+  $('open-report').disabled = true;
+  $('more').hidden = true;
+  $('summary-rows').replaceChildren();
+  $('payments-rows').replaceChildren();
+  $('coverage').textContent = '';
+  for (const id of ['count', 'gross', 'discount', 'net']) $(id).textContent = '—';
+  try {
+    const [totais, resumo, pagina, cobertura] = await Promise.all([
+      consultar('/api/totais', filtros, signal),
+      consultar('/api/resumo', filtros, signal),
+      consultarPagina(filtros, 100, 0, signal),
+      consultar('/api/cobertura/recorte', filtros, signal)
+    ]);
+    if (signal.aborted) return;
+
+    $('count').textContent = inteiros.format(totais.quantidade);
+    $('gross').textContent = moeda(totais.brutoCentavos);
+    $('discount').textContent = moeda(totais.descontoCentavos);
+    $('net').textContent = moeda(totais.liquidoCentavos);
+    const linhas = document.createDocumentFragment();
+    for (const item of resumo) linhas.append(linha([...dadosDoResumo(item), moeda(item.liquidoCentavos)]));
+    $('summary-rows').replaceChildren(linhas);
+    exibirPagina(consulta, pagina);
+    $('coverage').textContent = 'Meses consultados por modalidade: ' + inteiros.format(cobertura.cobertos.length)
+      + ' · ainda ausentes: ' + inteiros.format(cobertura.faltantes.length) + '.';
+    $('status').textContent = inteiros.format(totais.quantidade) + ' lançamentos encontrados.';
+    consulta.concluida = true;
+    $('open-report').disabled = false;
+  } catch (erro) {
+    if (!signal.aborted) $('status').textContent = 'Falha ao consultar: ' + erro.message;
+  }
+}
+
+async function carregarMais() {
+  const consulta = consultaAtual;
+  if (!consulta?.concluida || $('more').disabled) return;
+  $('more').disabled = true;
+  const {signal} = consulta.controle;
+  try {
+    const pagina = await consultarPagina(consulta.filtros, 100, consulta.deslocamento, signal);
+    if (!signal.aborted) exibirPagina(consulta, pagina);
+  } catch (erro) {
+    if (!signal.aborted) $('status').textContent = 'Falha ao carregar mais pagamentos: ' + erro.message;
+  } finally {
+    $('more').disabled = false;
+  }
+}
+
+function fecharRelatorio(restaurarFoco) {
+  requisicaoRelatorio?.abort();
+  document.body.classList.remove('report-ready');
+  $('report-content').hidden = true;
+  $('report-table-body').replaceChildren();
+  $('report').hidden = true;
+  $('dashboard').hidden = false;
+  $('print').disabled = true;
+  if (restaurarFoco) $('open-report').focus();
+}
+
+function periodosPorModalidade(periodos) {
+  const modalidades = new Map();
+  for (const {ano, mes, tipoConsulta} of periodos) {
+    if (!modalidades.has(tipoConsulta)) modalidades.set(tipoConsulta, []);
+    modalidades.get(tipoConsulta).push(ano * 12 + mes - 1);
+  }
+  function faixa(meses) {
+    const intervalos = [];
+    for (const mes of meses.sort((a, b) => a - b)) {
+      const ultimo = intervalos.at(-1);
+      if (ultimo && ultimo[1] + 1 === mes) ultimo[1] = mes;
+      else intervalos.push([mes, mes]);
+    }
+    const exibir = mes => mesTexto(Math.floor(mes / 12), mes % 12 + 1);
+    return intervalos.map(([de, ate]) => de === ate ? exibir(de) : exibir(de) + ' a ' + exibir(ate)).join(', ');
+  }
+  return [...modalidades.entries()].map(([tipo, meses]) => nomeModalidade(tipo) + ': ' + faixa(meses));
+}
+
+function blocoDeCobertura(titulo, periodos) {
+  const bloco = document.createElement('section');
+  const h3 = document.createElement('h3');
+  h3.textContent = titulo;
+  const lista = document.createElement('ul');
+  for (const texto of periodosPorModalidade(periodos)) {
+    const item = document.createElement('li');
+    item.textContent = texto;
+    lista.append(item);
+  }
+  bloco.append(h3, lista);
+  return bloco;
+}
+
+function mostrarCobertura(cobertura) {
+  const destino = $('report-coverage');
+  if (cobertura.faltantes.length) {
+    const ausentes = blocoDeCobertura('Meses ausentes na base', cobertura.faltantes);
+    ausentes.className = 'coverage-notice';
+    destino.replaceChildren(ausentes);
+    const nota = document.createElement('p');
+    nota.textContent = 'Esses meses não entram nos totais do relatório.';
+    ausentes.append(nota);
+  } else {
+    const completo = document.createElement('p');
+    completo.textContent = 'Todos os meses do recorte foram consultados nas modalidades selecionadas.';
+    destino.replaceChildren(completo);
+  }
+  const semPagamentos = cobertura.cobertos.filter(item => item.quantidade === 0);
+  if (semPagamentos.length) {
+    destino.append(blocoDeCobertura('Meses consultados sem pagamentos', semPagamentos));
+  }
+  const fontes = new Map();
+  for (const item of cobertura.cobertos) {
+    const chave = nomeModalidade(item.tipoConsulta) + ' · ' + item.fonte;
+    const atualizacao = Date.parse(item.atualizadaEm);
+    if (!fontes.has(chave) || atualizacao > fontes.get(chave)) fontes.set(chave, atualizacao);
+  }
+  const registros = [...fontes].map(([nome, data]) => Number.isFinite(data)
+    ? nome + ' (atualização mais recente em ' + dataHora.format(data) + ')' : nome);
+  $('report-source').textContent = registros.length ? 'Fontes: ' + registros.join('; ') : 'Nenhuma fonte importada para o recorte.';
+}
+
+function filtrosDoRelatorio(filtros, cobertura) {
+  const periodo = [cobertura.de, cobertura.ate].map(limite => {
+    const [ano, mes] = limite.split('-');
+    return mesTexto(ano, mes);
+  }).join(' a ');
+  const selecionados = filtros.parametros.getAll('tipoConsulta');
+  const modalidades = selecionados.length ? selecionados.map(nomeModalidade).join(', ') : 'Todas as modalidades';
+  const partes = [periodo, filtros.municipio, modalidades];
+  for (const [chave, rotulo] of [['bloco', 'Blocos'], ['tipoRepasse', 'Tipos de repasse']]) {
+    const valores = filtros.parametros.getAll(chave);
+    if (valores.length) partes.push(rotulo + ': ' + valores.join(', '));
+  }
+  return partes.join(' · ');
+}
+
+function dadosMudaram() {
+  return Error('Os dados mudaram durante a preparação. Gere o relatório novamente.');
+}
+
+async function linhasDetalhadas(filtros, total, signal) {
+  const linhas = document.createDocumentFragment();
+  const limite = 500;
+  for (let deslocamento = 0; deslocamento < total; deslocamento += limite) {
+    const pagina = await consultarPagina(filtros, limite, deslocamento, signal);
+    if (signal.aborted) throw signal.reason;
+    if (pagina.total !== total || pagina.itens.length !== Math.min(limite, total - deslocamento)) {
+      throw dadosMudaram();
+    }
+    for (const item of pagina.itens) {
+      const repasse = item.repasse;
+      linhas.append(linha([
+        ...dadosDaLinha(item), repasse.detalhes?.entidade,
+        moeda(repasse.brutoCentavos), moeda(repasse.descontoCentavos), moeda(repasse.liquidoCentavos)
+      ]));
+    }
+    $('report-status').textContent = 'Preparando lançamentos: '
+      + inteiros.format(Math.min(deslocamento + limite, total)) + ' de ' + inteiros.format(total) + '…';
+  }
+  return linhas;
+}
+
+async function linhasResumidas(filtros, signal) {
+  const grupos = await consultar('/api/resumo', filtros, signal);
+  const linhas = document.createDocumentFragment();
+  for (const item of grupos) {
+    linhas.append(linha([
+      ...dadosDoResumo(item), moeda(item.brutoCentavos), moeda(item.descontoCentavos), moeda(item.liquidoCentavos)
+    ]));
+  }
+  return linhas;
+}
+
+async function prepararRelatorio() {
+  const consulta = consultaAtual;
+  if (!consulta?.concluida) return;
+  requisicaoRelatorio?.abort();
+  requisicaoRelatorio = new AbortController();
+  const {signal} = requisicaoRelatorio;
+  const filtros = consulta.filtros;
+  const detalhado = $('report-format').value === 'detalhado';
+  document.body.classList.remove('report-ready');
+  $('report-content').hidden = true;
+  $('report-table-body').replaceChildren();
+  $('print').disabled = true;
+  $('retry-report').hidden = true;
+  $('report-status').textContent = 'Preparando relatório…';
+  try {
+    const cobertura = await consultar('/api/cobertura/recorte', filtros, signal);
+    const totais = await consultar('/api/totais', filtros, signal);
+    const linhas = detalhado ? await linhasDetalhadas(filtros, totais.quantidade, signal)
+      : await linhasResumidas(filtros, signal);
+    const coberturaFinal = await consultar('/api/cobertura/recorte', filtros, signal);
+    if (signal.aborted) return;
+    if (JSON.stringify(coberturaFinal) !== JSON.stringify(cobertura)) throw dadosMudaram();
+
+    $('report-name').textContent = detalhado ? 'Relatório detalhado' : 'Relatório resumido';
+    $('report-meta').textContent = filtrosDoRelatorio(filtros, cobertura);
+    campos('report-totals', [
+      ['Lançamentos', inteiros.format(totais.quantidade)],
+      ['Valor bruto', moeda(totais.brutoCentavos)],
+      ['Descontos', moeda(totais.descontoCentavos)],
+      ['Valor líquido', moeda(totais.liquidoCentavos)]
+    ]);
+    mostrarCobertura(cobertura);
+    $('report-generated').textContent = 'Gerado em ' + dataHora.format(new Date()) + '.';
+    const colunas = detalhado
+      ? ['Período', 'Município', 'Modalidade', 'Bloco', 'Tipo de repasse', 'Ordem bancária', 'Entidade']
+      : ['Período', 'Modalidade', 'Bloco', 'Tipo de repasse', 'Quantidade'];
+    $('report-table-head').replaceChildren(linha([...colunas, 'Bruto', 'Descontos', 'Líquido'], true));
+    $('report-table-body').replaceChildren(linhas);
+    $('report-empty').hidden = totais.quantidade !== 0;
+    $('report-table-wrap').hidden = totais.quantidade === 0;
+    $('report-status').textContent = '';
+    $('report-content').hidden = false;
+    document.body.classList.add('report-ready');
+    $('print').disabled = false;
+  } catch (erro) {
+    if (!signal.aborted) {
+      $('report-status').textContent = 'Falha ao preparar o relatório: ' + erro.message;
+      $('retry-report').hidden = false;
+    }
+  }
+}
+
+function abrirRelatorio() {
+  if (!consultaAtual?.concluida) return;
+  $('dashboard').hidden = true;
+  $('report').hidden = false;
+  $('report-title').focus();
+  prepararRelatorio();
+}
+
+async function atualizarDados() {
+  const botao = $('refresh');
+  const status = $('update-status');
+  const filtros = parametrosDosFiltros();
+  botao.disabled = true;
+  status.textContent = 'Solicitando atualização ao FNS…';
+  try {
+    const resposta = await fetch('/api/atualizacoes?' + filtros.parametros, {method: 'POST'});
+    if (resposta.status === 409) throw Error('Já existe uma atualização em andamento.');
+    if (!resposta.ok) throw Error('API HTTP ' + resposta.status);
+    while (true) {
+      const andamento = await obter('/api/atualizacoes');
+      if (andamento.estado !== 'EM_ANDAMENTO') {
+        if (andamento.estado === 'CONCLUIDA') {
+          status.textContent = 'Atualização concluída.';
+          if (consultaAtual) await carregarConsulta(consultaAtual.filtros);
+        } else {
+          status.textContent = 'Atualização ' + andamento.estado + ': ' + (andamento.mensagem || 'consulte o log local');
+        }
+        break;
+      }
+      status.textContent = 'Atualizando ' + (andamento.periodoEmConsulta || '') + ' · '
+        + andamento.periodosConsultados + '/' + andamento.periodosSolicitados + ' períodos…';
+      await new Promise(resolver => setTimeout(resolver, 1200));
+    }
+  } catch (erro) {
+    status.textContent = 'Atualização não concluída: ' + erro.message;
+  } finally {
+    botao.disabled = false;
+  }
+}
+
+$('filters').addEventListener('submit', evento => {
+  evento.preventDefault();
+  carregarConsulta();
+});
+$('more').addEventListener('click', carregarMais);
+$('open-report').addEventListener('click', abrirRelatorio);
+$('close-report').addEventListener('click', () => fecharRelatorio(true));
+$('report-format').addEventListener('change', prepararRelatorio);
+$('retry-report').addEventListener('click', prepararRelatorio);
+$('print').addEventListener('click', () => {
+  if (!$('print').disabled) window.print();
+});
+$('refresh').addEventListener('click', atualizarDados);
+preencherFiltros().then(() => carregarConsulta()).catch(erro => {
+  $('status').textContent = 'Falha ao iniciar: ' + erro.message;
+});
 </script>
-</body></html>
+</body>
+</html>

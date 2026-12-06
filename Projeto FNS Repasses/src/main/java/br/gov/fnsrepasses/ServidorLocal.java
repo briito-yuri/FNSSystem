@@ -14,8 +14,10 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.time.DateTimeException;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -95,6 +97,10 @@ final class ServidorLocal implements AutoCloseable {
                     responder(troca, 200, repositorio.totalizar(filtro(parametros)));
                 }
                 case "/api/cobertura" -> responder(troca, 200, repositorio.cobertura());
+                case "/api/cobertura/recorte" -> {
+                    parametros.validar(FILTROS);
+                    responder(troca, 200, coberturaRecorte(filtro(parametros)));
+                }
                 case "/api/repasses-anuais" -> {
                     parametros.validar(Set.of("ano", "municipio", "bloco"));
                     int ano = Integer.parseInt(parametros.unico("ano", ""));
@@ -137,6 +143,58 @@ final class ServidorLocal implements AutoCloseable {
         } finally {
             troca.close();
         }
+    }
+
+    private CoberturaRecorte coberturaRecorte(FiltroConsulta filtro) throws SQLException {
+        List<Integer> modalidades = filtro.tiposConsulta().isEmpty() ? TipoConsulta.ids() : filtro.tiposConsulta();
+        Map<Competencia, SqliteRepositorio.Cobertura> importadas = new HashMap<>();
+        for (SqliteRepositorio.Cobertura item : repositorio.cobertura()) {
+            if (modalidades.contains(item.tipoConsulta())) {
+                importadas.put(new Competencia(item.ano(), item.mes(), item.tipoConsulta()), item);
+            }
+        }
+
+        YearMonth de = filtro.de();
+        YearMonth ate = filtro.ate();
+        YearMonth ultimoMesDoAno = null;
+        if (filtro.ano() != null) {
+            YearMonth primeiroMesDoAno = YearMonth.of(filtro.ano(), filtro.mes() == null ? 1 : filtro.mes());
+            ultimoMesDoAno = YearMonth.of(filtro.ano(), filtro.mes() == null ? 12 : filtro.mes());
+            if (de == null || de.isBefore(primeiroMesDoAno)) {
+                de = primeiroMesDoAno;
+            }
+        }
+        if (ate == null) {
+            YearMonth atual = atualizador.mesAtual();
+            ate = de != null && de.isAfter(atual) ? de : atual;
+        }
+        if (ultimoMesDoAno != null && ultimoMesDoAno.isBefore(ate)) {
+            ate = ultimoMesDoAno;
+        }
+        if (de == null) {
+            YearMonth fim = ate;
+            de = importadas.keySet().stream().map(item -> YearMonth.of(item.ano(), item.mes()))
+                    .filter(mes -> !mes.isAfter(fim)).min(Comparator.naturalOrder())
+                    .orElse(fim.isBefore(Atualizador.INICIO_PADRAO) ? fim : Atualizador.INICIO_PADRAO);
+        }
+
+        List<Competencia> faltantes = new ArrayList<>();
+        List<SqliteRepositorio.Cobertura> cobertos = new ArrayList<>();
+        for (YearMonth mes = de; !mes.isAfter(ate); mes = mes.plusMonths(1)) {
+            if (filtro.mes() != null && filtro.mes() != mes.getMonthValue()) {
+                continue;
+            }
+            for (int modalidade : modalidades) {
+                var chave = new Competencia(mes.getYear(), mes.getMonthValue(), modalidade);
+                var item = importadas.get(chave);
+                if (item == null) {
+                    faltantes.add(chave);
+                } else {
+                    cobertos.add(item);
+                }
+            }
+        }
+        return new CoberturaRecorte(de.toString(), ate.toString(), faltantes, cobertos);
     }
 
     private void atualizar(HttpExchange troca, Parametros parametros) throws IOException {
@@ -188,6 +246,11 @@ final class ServidorLocal implements AutoCloseable {
     private static String semPortaHttpPadrao(String endereco) {
         return endereco.endsWith(":80") ? endereco.substring(0, endereco.length() - 3) : endereco;
     }
+
+    private record Competencia(int ano, int mes, int tipoConsulta) {}
+
+    private record CoberturaRecorte(String de, String ate, List<Competencia> faltantes,
+                                   List<SqliteRepositorio.Cobertura> cobertos) {}
 
     private record Parametros(Map<String, List<String>> valores) {
         void validar(Set<String> permitidos) {

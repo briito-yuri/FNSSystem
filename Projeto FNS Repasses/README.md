@@ -2,7 +2,7 @@
 
 Back-end local em Java para consultar pagamentos do Fundo Nacional de Saúde (FNS) em Alagoas, com os 102 municípios e o Fundo Estadual de Saúde. O JAR inclui o suporte a SQLite e a aplicação grava o banco em um arquivo local.
 
-A versão atual consulta Fundo a Fundo (`2`) e Outros Pagamentos (`3`) pela fonte mensal do FNS e mantém tabelas distintas para os agregados anuais oficiais e para a série mensal alternativa da CGU. Após o FNS voltar a responder, a base local foi carregada de janeiro/2004 a dezembro/2026 (276 competências por modalidade). O importador CGU e a série anual continuam independentes. O banco e arquivos de dados locais são ignorados pelo Git; as instruções para reconstruir a base estão nesta página. Há uma divergência a reconciliar entre o agregado estadual FAF e a soma por entidade em jan/2004; veja [Continuidade do Projeto](../Time%20Backend/Continuidade%20do%20Projeto.md) antes de interpretar esse total estadual. [Levantamento técnico](../Time%20Backend/Levantamento%20T%C3%A9cnico.md)
+A versão atual consulta Fundo a Fundo (`2`) e Outros Pagamentos (`3`) pela fonte mensal do FNS. A base de referência cobre janeiro de 2004 a dezembro de 2026, com 276 competências por modalidade. Os arquivos anuais e a série complementar da CGU ficam em tabelas próprias. O Git versiona o código e a documentação. O arquivo do banco e as fontes baixadas ficam na máquina. Em jan/2004 e fev/2004, a consulta estadual agrupou em uma linha as 102 parcelas preservadas na consulta municipal. O coletor também passou a reconhecer a parcela que o FNS repetia no Fundo Estadual. [Status do projeto](../status.md) · [Registro da reconciliação](../Time%20Backend/Continuidade%20do%20Projeto.md#reconcilia%C3%A7%C3%A3o-por-entidade-e-por-munic%C3%ADpio)
 
 ## Executar
 
@@ -39,7 +39,7 @@ java -jar target/fns-repasses.jar atualizar --de 2004 --ate 2026 --tipo-consulta
 java -jar target/fns-repasses.jar atualizar --de 2004 --ate 2026 --tipo-consulta 3
 ```
 
-A faixa atual está no arquivo local `dados/fns-repasses.sqlite` (não versionado). A carga 2004–2026 contém 389.227 registros Fundo a Fundo e 63.724 Outros Pagamentos, distribuídos em 276 competências para cada modalidade. Os valores de entrada são oficiais; a divergência específica de Fundo a Fundo estadual jan/2004 está documentada no checkpoint.
+A faixa de referência está no arquivo local `dados/fns-repasses.sqlite`. Consulte `/api/cobertura` para identificar a versão atual de cada competência e o [status do projeto](../status.md#cobertura-da-base-de-refer%C3%AAncia) para os totais conferidos.
 
 ## Consultar a base local
 
@@ -51,6 +51,7 @@ A faixa atual está no arquivo local `dados/fns-repasses.sqlite` (não versionad
 | `GET /api/resumo` | Séries agrupadas por mês, modalidade, bloco e tipo de repasse |
 | `GET /api/totais` | Quantidade, valor bruto, descontos e valor líquido dos filtros selecionados |
 | `GET /api/cobertura` | Mês, modalidade, quantidade, fonte e data de atualização |
+| `GET /api/cobertura/recorte` | Período efetivo e competências ausentes ou cobertas nas modalidades selecionadas |
 | `GET /api/repasses-anuais?ano=2020` | Linhas do agregado anual oficial, opcionalmente filtradas por `municipio` ou `bloco` |
 | `GET /api/transferencias-cgu?mes=2025-07` | Linhas mensais da CGU para a UG do FNS em AL, com paginação, soma no recorte e fonte/hash |
 | `GET /api/atualizacoes` | Progresso ou resultado da atualização da sessão atual |
@@ -63,7 +64,9 @@ curl 'http://127.0.0.1:8765/api/totais?de=2024&ate=2025-07&tipoConsulta=2&tipoCo
 curl -X POST 'http://127.0.0.1:8765/api/atualizacoes?de=2004&ate=2004-01&tipoConsulta=2&tipoConsulta=3'
 ```
 
-A interface local abre em `http://127.0.0.1:8765/` quando a aplicação está em execução. Ela permite escolher todos de Alagoas, um município ou o Fundo Estadual e combinar essa seleção com filtros de período, modalidade, tipo de repasse e bloco. O painel apresenta indicadores, evolução mensal, pagamentos paginados com número de ordem bancária quando informado e atualização manual. A impressão usa as linhas carregadas na tela. Os agregados anuais do FNS e a série CGU estão disponíveis pelas rotas indicadas acima. [Continuidade do projeto](../Time%20Backend/Continuidade%20do%20Projeto.md)
+A interface local abre em `http://127.0.0.1:8765/` quando a aplicação está em execução. Ela permite escolher todos de Alagoas, um município ou o Fundo Estadual e combinar essa seleção com filtros de período, modalidade, tipo de repasse e bloco. Cada pagamento da lista abre os campos armazenados, incluindo a ordem bancária quando disponível.
+
+Use **Preparar relatório** depois de aplicar os filtros. O formato **Resumido** agrupa o recorte. O formato **Detalhado** reúne todas as páginas de lançamentos do recorte. As duas prévias indicam os meses ausentes e os meses consultados com zero pagamentos. Use **Imprimir relatório** após o carregamento para imprimir ou salvar em PDF pelo navegador. A cobertura usa o mês e a modalidade de origem, independentemente de o município ou o bloco selecionado ter pagamentos naquela competência. [Continuidade do projeto](../Time%20Backend/Continuidade%20do%20Projeto.md)
 
 ## Origem dos dados
 
@@ -102,4 +105,4 @@ mkdir -p target/tmp
 ./mvnw -B -ntp -Djava.io.tmpdir=target/tmp test
 ```
 
-A suíte atual tem 18 testes. `./mvnw -B -ntp clean verify` passou após a revisão da inferência de esfera municipal para entidades históricas.
+A suíte atual tem 23 testes. `./mvnw -B -ntp clean verify` passou com as regressões da coleta e da API de cobertura. Os fluxos de detalhe, relatório e impressão também foram verificados no Chromium com o JAR e uma cópia da base. [Evidências de validação](../Time%20Backend/Continuidade%20do%20Projeto.md#detalhes-de-pagamento-e-relat%C3%B3rios)
