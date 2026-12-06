@@ -592,12 +592,14 @@
     display: none !important;
   }
 
-  /* Quando o modo relatório dedicado está ativo, mostra somente .pdf-print-root */
-  body.is-printing-pdf .app-page {
+  /* Quando o modo relatório dedicado está ativo (botão ou Cmd+P na prévia), mostra somente .pdf-print-root */
+  body.is-printing-pdf .app-page,
+  body:has(#pdf-preview-modal.is-open) .app-page {
     display: none !important;
   }
 
-  body.is-printing-pdf .pdf-print-root {
+  body.is-printing-pdf .pdf-print-root,
+  body:has(#pdf-preview-modal.is-open) .pdf-print-root {
     display: block !important;
     padding: 0 !important;
     background: #ffffff !important;
@@ -606,6 +608,7 @@
   .pdf-sheet {
     width: 100% !important;
     min-height: auto !important;
+    overflow: visible !important;
     border: none !important;
     border-radius: 0 !important;
     box-shadow: none !important;

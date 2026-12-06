@@ -352,26 +352,51 @@ function summarizeActiveFilters(filtros = {}) {
   return parts.join(' &nbsp;·&nbsp; ');
 }
 
+function choosePdfUnit(maxCentavos) {
+  if (maxCentavos >= 100_000_000) {
+    return { divisor: 100_000_000, label: 'R$ milhões', shortLabel: 'R$ mi' };
+  }
+  if (maxCentavos >= 100_000) {
+    return { divisor: 100_000, label: 'R$ mil', shortLabel: 'R$ mil' };
+  }
+  return { divisor: 100, label: 'R$', shortLabel: 'R$' };
+}
+
+function formatPdfCompactNum(centavos, divisor, { signed = false, decimals = 1 } = {}) {
+  const v = centavos / divisor;
+  const absStr = Math.abs(v).toLocaleString('pt-BR', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
+  if (!signed) return v < 0 ? `-${absStr}` : absStr;
+  if (v > 0) return `+${absStr}`;
+  if (v < 0) return `-${absStr}`;
+  return absStr;
+}
+
 function buildMiniMonthlySvg(serieMensal, { stacked = false } = {}) {
   if (!serieMensal || serieMensal.length === 0) {
     return `<div style="font-size:9px; color:#525A4C; padding:12px 0;">Sem série mensal disponível para este recorte.</div>`;
   }
 
   const slice = serieMensal.slice(-12);
-  const maxVal = Math.max(100, ...slice.map((s) => intCentavos(s.totalCentavos ?? s.liquidoCentavos))) * 1.16;
+  const rawMax = Math.max(100, ...slice.map((s) => intCentavos(s.totalCentavos ?? s.liquidoCentavos)));
+  const maxVal = rawMax * 1.18;
   const soma = slice.reduce((acc, s) => acc + intCentavos(s.totalCentavos ?? s.liquidoCentavos), 0);
   const media = Math.round(soma / slice.length);
+  const unit = choosePdfUnit(rawMax);
 
-  const svgW = 420;
-  const svgH = 122;
-  const padL = 8;
-  const padR = 8;
-  const padT = 18;
-  const padB = 22;
+  const svgW = stacked ? 680 : 420;
+  const svgH = stacked ? 168 : 134;
+  const padL = stacked ? 44 : 18;
+  const padR = stacked ? 20 : 18;
+  const padT = stacked ? 28 : 22;
+  const padB = 24;
   const plotW = svgW - padL - padR;
   const plotH = svgH - padT - padB;
   const slotW = plotW / slice.length;
-  const barW = Math.max(10, Math.min(24, slotW * 0.62));
+  const barW = Math.max(12, Math.min(stacked ? 32 : 22, slotW * 0.6));
+  const decimals = stacked ? 1 : rawMax >= 10_000_000_000 ? 0 : 1;
 
   let peakVal = -1;
   let peakIdx = -1;
@@ -383,6 +408,19 @@ function buildMiniMonthlySvg(serieMensal, { stacked = false } = {}) {
     }
   });
 
+  const meanY = padT + plotH - (media / maxVal) * plotH;
+
+  const gridLines = [0.33, 0.66, 1]
+    .map((ratio) => {
+      const gy = padT + plotH - ratio * plotH;
+      const tickLabel = formatPdfCompactNum(Math.round(maxVal * ratio), unit.divisor, { decimals: 0 });
+      return `
+        <line x1="${padL}" y1="${gy.toFixed(1)}" x2="${svgW - padR}" y2="${gy.toFixed(1)}" stroke="#E6DFCB" stroke-width="0.9" stroke-dasharray="3 3"></line>
+        ${stacked ? `<text x="${padL - 6}" y="${(gy + 3).toFixed(1)}" text-anchor="end" font-family="Liberation Mono, monospace" font-size="8" font-weight="600" fill="#525A4C">${escapeHtml(tickLabel)}</text>` : ''}
+      `;
+    })
+    .join('');
+
   const bars = slice
     .map((s, idx) => {
       const cx = padL + idx * slotW + slotW / 2;
@@ -390,7 +428,7 @@ function buildMiniMonthlySvg(serieMensal, { stacked = false } = {}) {
       const total = intCentavos(s.totalCentavos ?? s.liquidoCentavos);
       const labelMes =
         s.mes >= 1 && s.mes <= 12 ? MESES_CURTOS[s.mes - 1] : formatCompetenciaCurta(s.competencia);
-      const valTxt = formatCurrencyCompact(total).replace(/^R\$\s*/, '');
+      const valTxt = formatPdfCompactNum(total, unit.divisor, { decimals });
 
       if (stacked) {
         const faf = intCentavos(s.fafCentavos);
@@ -400,35 +438,48 @@ function buildMiniMonthlySvg(serieMensal, { stacked = false } = {}) {
         const fafY = padT + plotH - fafH;
         const outY = fafY - outH;
         const topY = Math.min(fafY, outY);
+        let labelY = Math.max(padT + 4, topY - 4);
+        if (Math.abs(labelY - meanY) < 8) {
+          labelY = labelY <= meanY ? Math.max(padT + 4, meanY - 8) : Math.min(topY - 3, meanY + 10);
+        }
         return `
-          ${fafH > 0 ? `<rect x="${x.toFixed(1)}" y="${fafY.toFixed(1)}" width="${barW.toFixed(1)}" height="${fafH.toFixed(1)}" fill="${idx === peakIdx ? '#142B5B' : '#1D70B8'}" stroke="#22281E" stroke-width="1" rx="1.5"></rect>` : ''}
-          ${outH > 0 ? `<rect x="${x.toFixed(1)}" y="${outY.toFixed(1)}" width="${barW.toFixed(1)}" height="${outH.toFixed(1)}" fill="#DEB03C" stroke="#22281E" stroke-width="1" rx="1.5"></rect>` : ''}
-          <text x="${cx.toFixed(1)}" y="${Math.max(10, topY - 3).toFixed(1)}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="7.5" font-weight="700" fill="#22281E">${escapeHtml(valTxt)}</text>
-          <text x="${cx.toFixed(1)}" y="${svgH - 6}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="8" font-weight="700" fill="#525A4C">${escapeHtml(labelMes)}</text>
+          ${fafH > 0 ? `<rect x="${x.toFixed(1)}" y="${fafY.toFixed(1)}" width="${barW.toFixed(1)}" height="${fafH.toFixed(1)}" fill="${idx === peakIdx ? '#142B5B' : '#1D70B8'}" stroke="#22281E" stroke-width="1.1" rx="1.5"></rect>` : ''}
+          ${outH > 0 ? `<rect x="${x.toFixed(1)}" y="${outY.toFixed(1)}" width="${barW.toFixed(1)}" height="${outH.toFixed(1)}" fill="#DEB03C" stroke="#22281E" stroke-width="1.1" rx="1.5"></rect>` : ''}
+          <text x="${cx.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="8.5" font-weight="700" fill="#22281E" style="paint-order:stroke; stroke:#FFFFFF; stroke-width:3px;">${escapeHtml(valTxt)}</text>
+          <text x="${cx.toFixed(1)}" y="${svgH - 6}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="8.5" font-weight="700" fill="#525A4C">${escapeHtml(labelMes)}</text>
         `;
       }
 
       const h = total > 0 ? Math.max(3, (total / maxVal) * plotH) : 1.5;
       const y = padT + plotH - h;
-      const fill = idx === peakIdx ? '#142B5B' : '#94C1E8';
+      const isLast = idx === slice.length - 1;
+      const fill = idx === peakIdx ? '#142B5B' : isLast ? '#DEB03C' : '#94C1E8';
       return `
-        <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" fill="${fill}" stroke="#22281E" stroke-width="1" rx="2"></rect>
-        <text x="${cx.toFixed(1)}" y="${Math.max(10, y - 3).toFixed(1)}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="7.5" font-weight="700" fill="#22281E">${escapeHtml(valTxt)}</text>
+        <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" fill="${fill}" stroke="#22281E" stroke-width="1.1" rx="2"></rect>
+        <text x="${cx.toFixed(1)}" y="${Math.max(12, y - 4).toFixed(1)}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="8.5" font-weight="700" fill="#22281E" style="paint-order:stroke; stroke:#FFFFFF; stroke-width:2.5px;">${escapeHtml(valTxt)}</text>
         <text x="${cx.toFixed(1)}" y="${svgH - 6}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="8" font-weight="700" fill="#525A4C">${escapeHtml(labelMes)}</text>
       `;
     })
     .join('');
 
-  const meanY = padT + plotH - (media / maxVal) * plotH;
-  const meanLine = stacked
-    ? `<line x1="${padL}" y1="${meanY.toFixed(1)}" x2="${svgW - padR}" y2="${meanY.toFixed(1)}" stroke="#C82333" stroke-width="1.4" stroke-dasharray="4 3"></line>`
+  const meanOverlay = stacked
+    ? `
+      <line x1="${padL}" y1="${meanY.toFixed(1)}" x2="${svgW - padR}" y2="${meanY.toFixed(1)}" stroke="#C82333" stroke-width="1.5" stroke-dasharray="4 3"></line>
+      <rect x="${padL + 4}" y="4" width="142" height="16" rx="3" fill="#FDE6A8" stroke="#22281E" stroke-width="1"></rect>
+      <text x="${padL + 75}" y="15" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="8.5" font-weight="700" fill="#22281E">Média: ${escapeHtml(formatCurrencyCompact(media))}</text>
+    `
     : '';
 
   return `
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; font-size:8px; color:#525A4C; font-family:Liberation Mono, monospace;">
+      <span>${stacked ? 'Azul: Fundo a Fundo · Dourado: Outros · Tracejado: Média' : 'Azul escuro: pico · Dourado: mês mais recente'}</span>
+      <strong>Valores em ${escapeHtml(unit.label)}</strong>
+    </div>
     <svg viewBox="0 0 ${svgW} ${svgH}" style="width:100%; height:auto; display:block;">
-      <line x1="${padL}" y1="${padT + plotH}" x2="${svgW - padR}" y2="${padT + plotH}" stroke="#22281E" stroke-width="1.2"></line>
+      ${gridLines}
+      <line x1="${padL}" y1="${padT + plotH}" x2="${svgW - padR}" y2="${padT + plotH}" stroke="#22281E" stroke-width="1.3"></line>
       ${bars}
-      ${meanLine}
+      ${meanOverlay}
     </svg>
   `;
 }
@@ -438,41 +489,47 @@ function buildMiniDivergentSvg(itens) {
     return `<div style="font-size:9px; color:#525A4C; padding:10px 0;">Sem série mensal comparável entre os dois lados.</div>`;
   }
   const slice = itens.slice(0, 12);
-  const maxAbs = Math.max(1, ...slice.map((i) => Math.abs(i.diferencaCentavos)));
+  const maxAbs = Math.max(100, ...slice.map((i) => Math.abs(i.diferencaCentavos)));
+  const unit = choosePdfUnit(maxAbs);
+
   const svgW = 680;
-  const svgH = 128;
-  const padL = 12;
-  const padR = 12;
-  const padT = 18;
-  const padB = 22;
+  const svgH = 152;
+  const padL = 26;
+  const padR = 26;
+  const padT = 22;
+  const padB = 30;
   const plotW = svgW - padL - padR;
   const plotH = svgH - padT - padB;
   const zeroY = padT + plotH / 2;
-  const halfH = plotH / 2 - 12;
+  const halfH = plotH / 2 - 16;
   const slotW = plotW / slice.length;
-  const barW = Math.max(12, Math.min(28, slotW * 0.58));
+  const barW = Math.max(14, Math.min(28, slotW * 0.56));
 
   const bars = slice
     .map((it, idx) => {
       const cx = padL + idx * slotW + slotW / 2;
       const x = cx - barW / 2;
       const isPos = it.diferencaCentavos >= 0;
-      const h = it.diferencaCentavos === 0 ? 1.5 : Math.max(3, (Math.abs(it.diferencaCentavos) / maxAbs) * halfH);
+      const h = it.diferencaCentavos === 0 ? 1.5 : Math.max(4, (Math.abs(it.diferencaCentavos) / maxAbs) * halfH);
       const y = isPos ? zeroY - h : zeroY;
       const fill = isPos ? '#3B8744' : '#C82333';
       const txtColor = isPos ? '#1E5625' : '#9B1C26';
-      const valTxt = formatCurrencyCompact(it.diferencaCentavos, { signed: true }).replace('R$ ', '');
-      const valY = isPos ? Math.max(10, y - 3) : Math.min(svgH - padB + 8, y + h + 9);
+      const valTxt = formatPdfCompactNum(it.diferencaCentavos, unit.divisor, { signed: true, decimals: 1 });
+      const valY = isPos ? Math.max(13, y - 4) : Math.min(svgH - padB + 10, y + h + 11);
 
       return `
-        <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" fill="${fill}" stroke="#22281E" stroke-width="1" rx="1.5"></rect>
-        <text x="${cx.toFixed(1)}" y="${valY.toFixed(1)}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="7.5" font-weight="700" fill="${txtColor}">${escapeHtml(valTxt)}</text>
-        <text x="${cx.toFixed(1)}" y="${svgH - 5}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="8" font-weight="700" fill="#525A4C">${escapeHtml(it.label)}</text>
+        <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" fill="${fill}" stroke="#22281E" stroke-width="1.1" rx="1.5"></rect>
+        <text x="${cx.toFixed(1)}" y="${valY.toFixed(1)}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="8.2" font-weight="700" fill="${txtColor}" style="paint-order:stroke; stroke:#FFFFFF; stroke-width:2.5px;">${escapeHtml(valTxt)}</text>
+        <text x="${cx.toFixed(1)}" y="${svgH - 7}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="8.5" font-weight="700" fill="#525A4C">${escapeHtml(it.label)}</text>
       `;
     })
     .join('');
 
   return `
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; font-size:8px; color:#525A4C; font-family:Liberation Mono, monospace;">
+      <span>Verde acima de 0 = alta (B &gt; A) · Vermelho abaixo de 0 = queda (B &lt; A)</span>
+      <strong>Diferença em ${escapeHtml(unit.label)}</strong>
+    </div>
     <svg viewBox="0 0 ${svgW} ${svgH}" style="width:100%; height:auto; display:block; background:linear-gradient(to bottom, #F1F9F2 0% 50%, #FDF2F2 50% 100%); border:1px solid #22281E; border-radius:4px;">
       <line x1="${padL}" y1="${zeroY.toFixed(1)}" x2="${svgW - padR}" y2="${zeroY.toFixed(1)}" stroke="#22281E" stroke-width="1.5"></line>
       ${bars}
@@ -564,26 +621,33 @@ async function generatePdfResumido(context, signal) {
 
   const serieMensal = groupResumoByMonth(resumo);
   const blocos = groupResumoByBloco(resumo);
-  const blocosRows = blocos
-    .slice(0, 6)
+  const blocosPrincipais = blocos.filter((b) => b.bloco !== SEM_BLOCO_LABEL);
+  const semBlocoPdf = blocos.find((b) => b.bloco === SEM_BLOCO_LABEL) || null;
+  const maxBlocoVal = Math.max(1, ...blocosPrincipais.map((b) => b.liquidoCentavos));
+
+  const blocosRows = blocosPrincipais
+    .slice(0, 5)
     .map((b) => {
       const pct = liqTotal > 0 ? (b.liquidoCentavos / liqTotal) * 100 : 0;
-      const isSem = b.bloco === SEM_BLOCO_LABEL;
+      const barPct = Math.max(3, Math.min(100, (b.liquidoCentavos / maxBlocoVal) * 100));
       return `
-        <div style="display:flex; justify-content:space-between; gap:8px; padding:4px 0; border-bottom:1px solid #E6DFCB; font-size:9px; ${isSem ? 'background:#F9EFC7; padding:4px 6px; border-radius:3px;' : ''}">
-          <span style="font-weight:${isSem ? '700' : '600'};">${escapeHtml(b.bloco)}</span>
-          <span class="tabular-nums" style="white-space:nowrap;"><strong>${escapeHtml(formatCurrencyFromCentavos(b.liquidoCentavos))}</strong> (${escapeHtml(formatPercent(pct))})</span>
+        <div style="margin-bottom:7px;">
+          <div style="display:flex; justify-content:space-between; gap:8px; font-size:8.5px; margin-bottom:2.5px;">
+            <span style="font-weight:700; color:#22281E;">${escapeHtml(b.bloco)}</span>
+            <span class="tabular-nums" style="white-space:nowrap;"><strong>${escapeHtml(formatCurrencyCompact(b.liquidoCentavos))}</strong> · ${escapeHtml(formatPercent(pct))} (${escapeHtml(formatInteger(b.quantidade))} lanç.)</span>
+          </div>
+          <div style="height:7px; background:#EEE7D6; border:1px solid #22281E; border-radius:3px; overflow:hidden;">
+            <div style="width:${barPct.toFixed(1)}%; height:100%; background:#1D70B8;"></div>
+          </div>
         </div>
       `;
     })
     .join('');
 
-  // Garante preservação de Sem bloco informado caso esteja fora dos top 6
-  const semBlocoExtra =
-    blocos.slice(6).find((b) => b.bloco === SEM_BLOCO_LABEL) || null;
-  const semBlocoHtml = semBlocoExtra
-    ? `<div style="margin-top:4px; background:#F9EFC7; padding:4px 6px; border:1px solid #22281E; border-radius:3px; font-size:8.5px;">
-        <strong>${escapeHtml(SEM_BLOCO_LABEL)}:</strong> ${escapeHtml(formatCurrencyFromCentavos(semBlocoExtra.liquidoCentavos))} (${escapeHtml(formatInteger(semBlocoExtra.quantidade))} lanç.)
+  const semBlocoHtml = semBlocoPdf
+    ? `<div style="margin-top:6px; background:#F9EFC7; padding:6px 8px; border:1.2px solid #22281E; border-radius:4px; font-size:8.5px;">
+        <div style="font-weight:800; color:#22281E; margin-bottom:2px;">CÓD. 0 · ${escapeHtml(SEM_BLOCO_LABEL)}</div>
+        <div class="tabular-nums">${escapeHtml(formatInteger(semBlocoPdf.quantidade))} lançamentos · <strong>${escapeHtml(formatCurrencyFromCentavos(semBlocoPdf.liquidoCentavos))}</strong> (${escapeHtml(formatPercent(liqTotal > 0 ? (semBlocoPdf.liquidoCentavos / liqTotal) * 100 : 0))})</div>
       </div>`
     : '';
 
@@ -1146,32 +1210,76 @@ async function generatePdfMunicipio(context, signal) {
               <div class="pdf-section__title">02 · Blocos de Financiamento</div>
             </div>
             <div class="pdf-section__body">
-              ${blocos
-                .slice(0, 6)
-                .map((b) => {
-                  const p = liqMun > 0 ? (b.liquidoCentavos / liqMun) * 100 : 0;
-                  return `<div style="display:flex; justify-content:space-between; gap:6px; padding:3px 0; border-bottom:1px solid #E6DFCB; font-size:8.5px;">
-                    <span>${escapeHtml(b.bloco)}</span>
-                    <strong class="tabular-nums" style="white-space:nowrap;">${escapeHtml(formatCurrencyFromCentavos(b.liquidoCentavos))} (${escapeHtml(formatPercent(p))})</strong>
-                  </div>`;
-                })
-                .join('') || '<div style="font-size:9px;">Sem blocos no recorte.</div>'}
+              ${(() => {
+                const principais = blocos.filter((b) => b.bloco !== SEM_BLOCO_LABEL).slice(0, 5);
+                const semBlocoM = blocos.find((b) => b.bloco === SEM_BLOCO_LABEL) || null;
+                const maxB = Math.max(1, ...principais.map((b) => b.liquidoCentavos));
+                const listHtml = principais
+                  .map((b) => {
+                    const p = liqMun > 0 ? (b.liquidoCentavos / liqMun) * 100 : 0;
+                    const bw = Math.max(3, Math.min(100, (b.liquidoCentavos / maxB) * 100));
+                    return `<div style="margin-bottom:6px;">
+                      <div style="display:flex; justify-content:space-between; gap:6px; font-size:8.2px; margin-bottom:2px;">
+                        <span style="font-weight:700;">${escapeHtml(b.bloco)}</span>
+                        <strong class="tabular-nums" style="white-space:nowrap;">${escapeHtml(formatCurrencyCompact(b.liquidoCentavos))} · ${escapeHtml(formatPercent(p))}</strong>
+                      </div>
+                      <div style="height:6px; background:#EEE7D6; border:1px solid #22281E; border-radius:3px; overflow:hidden;">
+                        <div style="width:${bw.toFixed(1)}%; height:100%; background:#1D70B8;"></div>
+                      </div>
+                    </div>`;
+                  })
+                  .join('');
+                const semHtml = semBlocoM
+                  ? `<div style="margin-top:5px; background:#F9EFC7; padding:5px 7px; border:1.2px solid #22281E; border-radius:4px; font-size:8px;">
+                      <strong>CÓD. 0 · ${escapeHtml(SEM_BLOCO_LABEL)}:</strong> ${escapeHtml(formatInteger(semBlocoM.quantidade))} lanç. · <strong>${escapeHtml(formatCurrencyCompact(semBlocoM.liquidoCentavos))}</strong>
+                    </div>`
+                  : '';
+                return (listHtml || '<div style="font-size:9px;">Sem blocos no recorte.</div>') + semHtml;
+              })()}
             </div>
           </section>
 
           <section class="pdf-section">
             <div class="pdf-section__head pdf-section__head--tint">
-              <div class="pdf-section__title">03 · Top 5 Ações e Programas</div>
+              <div class="pdf-section__title">03 · Top 5 Ações e Posição em Alagoas</div>
             </div>
             <div class="pdf-section__body">
-              ${top5Acoes
-                .map(
-                  ([nome, val], idx) => `<div style="display:flex; justify-content:space-between; gap:6px; padding:3px 0; border-bottom:1px solid #E6DFCB; font-size:8.5px;">
-                    <span><strong>0${idx + 1}.</strong> ${escapeHtml(nome.slice(0, 48))}${nome.length > 48 ? '…' : ''}</span>
-                    <strong class="tabular-nums" style="white-space:nowrap;">${escapeHtml(formatCurrencyCompact(val))}</strong>
-                  </div>`
-                )
-                .join('') || '<div style="font-size:9px;">Sem ações detalhadas neste recorte.</div>'}
+              ${(() => {
+                const maxAcao = Math.max(1, ...top5Acoes.map(([, v]) => v));
+                const acoesHtml = top5Acoes
+                  .map(([nome, val], idx) => {
+                    const aw = Math.max(4, Math.min(100, (val / maxAcao) * 100));
+                    return `<div style="margin-bottom:5px;">
+                      <div style="display:flex; justify-content:space-between; gap:6px; font-size:8px; margin-bottom:2px;">
+                        <span><strong>0${idx + 1}.</strong> ${escapeHtml(nome.slice(0, 44))}${nome.length > 44 ? '…' : ''}</span>
+                        <strong class="tabular-nums" style="white-space:nowrap;">${escapeHtml(formatCurrencyCompact(val))}</strong>
+                      </div>
+                      <div style="height:5.5px; background:#EEE7D6; border:1px solid #22281E; border-radius:3px; overflow:hidden;">
+                        <div style="width:${aw.toFixed(1)}%; height:100%; background:#DEB03C;"></div>
+                      </div>
+                    </div>`;
+                  })
+                  .join('');
+                const maxBench = Math.max(1, liqMun, media102);
+                const wMun = Math.max(4, Math.min(100, (liqMun / maxBench) * 100));
+                const wMed = Math.max(4, Math.min(100, (media102 / maxBench) * 100));
+                const benchHtml = `
+                  <div style="margin-top:6px; padding-top:5px; border-top:1px dashed #C7BFA9; font-size:7.8px;">
+                    <div style="font-weight:800; text-transform:uppercase; color:#525A4C; margin-bottom:4px;">Comparativo com a média dos 102 municípios</div>
+                    <div style="display:grid; grid-template-columns:86px 1fr auto; align-items:center; gap:6px; margin-bottom:3px;">
+                      <strong style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(nomeMun)}</strong>
+                      <div style="height:6px; background:#EEE7D6; border:1px solid #22281E; border-radius:3px; overflow:hidden;"><div style="width:${wMun.toFixed(1)}%; height:100%; background:#DEB03C;"></div></div>
+                      <strong class="tabular-nums">${escapeHtml(formatCurrencyCompact(liqMun))}</strong>
+                    </div>
+                    <div style="display:grid; grid-template-columns:86px 1fr auto; align-items:center; gap:6px;">
+                      <span>Média 102 mun.</span>
+                      <div style="height:6px; background:#EEE7D6; border:1px solid #22281E; border-radius:3px; overflow:hidden;"><div style="width:${wMed.toFixed(1)}%; height:100%; background:#142B5B;"></div></div>
+                      <span class="tabular-nums">${escapeHtml(formatCurrencyCompact(media102))}</span>
+                    </div>
+                  </div>
+                `;
+                return (acoesHtml || '<div style="font-size:9px;">Sem ações detalhadas neste recorte.</div>') + benchHtml;
+              })()}
             </div>
           </section>
         </div>
