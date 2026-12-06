@@ -103,6 +103,45 @@ O dashboard deve consultar totais da API para o recorte completo. A tabela pagin
 - A segunda verificação confirmou 552 partições e 452.951 lançamentos no SQLite. `PRAGMA integrity_check` retornou `ok` e `PRAGMA foreign_key_check` voltou vazio. A regra para esfera vazia exige código municipal cadastrado de seis ou sete dígitos e rejeita o CNPJ do Fundo Estadual. Os quatro casos de identificação incompatível falharam antes da correção e passaram após o ajuste.
 - O painel oferece o Fundo Estadual no seletor e exibe o número da ordem bancária quando disponível. O JavaScript foi verificado com respostas simuladas. No JAR executado sobre uma cópia da base, a consulta Fundo a Fundo do Fundo Estadual em jan/2004 retornou 50 lançamentos e os mesmos totais do SQLite. O build completo passou com 18 testes, sem falhas, erros ou ignorados.
 
+#### Paginação da consulta estadual de janeiro de 2004
+
+A consulta direta de Fundo a Fundo para `estado=AL` com município e documento vazios devolveu 877 linhas numa única página de tamanho 1.000. A soma dos valores líquidos foi **R$ 26.485.051,19**, igual ao campo `valorLiquidoGeral`. Com tamanho 500, o mesmo recorte retornou 500 e 377 linhas com **R$ 26.439.561,19**. A comparação por conteúdo, excluindo somente os campos de total geral, encontrou oito ocorrências excedentes e oito ausentes nas duas páginas. O efeito se reproduziu diretamente no serviço do FNS, antes de qualquer gravação em SQLite. [Consulta Detalhada do FNS](https://consultafns.saude.gov.br/#/detalhada)
+
+O comando consulta os três tamanhos de recorte e imprime somente contagens e valores agregados.
+
+```bash
+python3 - <<'PY'
+import json
+from collections import Counter
+from decimal import Decimal
+from urllib.parse import urlencode
+from urllib.request import urlopen
+
+base = 'https://consultafns.saude.gov.br/recursos/consulta-detalhada/detalhe-pagamento'
+filtros = dict(ano=2004, mes=1, tipoConsulta=2, estado='AL', municipio='', cpfCnpjUg='',
+               blocos='', grupo='', componentes='', acoes='', repasse='', dataInicialOb='', dataFinalOb='')
+
+def buscar(tamanho, pagina):
+    consulta = urlencode(filtros | dict(count=tamanho, page=pagina))
+    with urlopen(base + '?' + consulta, timeout=30) as resposta:
+        return json.load(resposta, parse_float=Decimal)['resultado']['dados']
+
+def ocorrencias(linhas):
+    return Counter(json.dumps({k: v for k, v in linha.items() if not k.endswith('Geral')},
+                              sort_keys=True, default=str) for linha in linhas)
+
+def soma(linhas):
+    return sum(Decimal(str(linha['valorLiquido'])) for linha in linhas)
+
+unica = buscar(1000, 1)
+partes = buscar(500, 1) + buscar(500, 2)
+inteira, paginada = ocorrencias(unica), ocorrencias(partes)
+print('Pagina unica:', len(unica), soma(unica))
+print('Duas paginas:', len(partes), soma(partes))
+print('Excedentes/ausentes:', sum((paginada - inteira).values()), sum((inteira - paginada).values()))
+PY
+```
+
 1. Consultar as fichas de [Engenharia Java](Engenharia%20Java/README.md), [Engenharia de Dados](Engenharia%20de%20Dados/README.md), [DevOps](DevOps/README.md) e [QA](QA/README.md) para a implementação e as evidências acima.
 2. Os recortes de conferência real de Outros Pagamentos jan/2004 e jul/2025 foram importados e comparados com as referências; manter as tabelas FNS, CGU e anual separadas.
 3. Melhorar a retomada dos ZIPs CGU por mês e decidir, com a interface, se essa fonte alternativa será exibida como série separada enquanto faltar o detalhe FNS.
