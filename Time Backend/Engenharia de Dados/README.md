@@ -57,6 +57,19 @@ Resultados SQLite conferidos por consulta direta após a importação:
 
 O teste automatizado também garante que a reimportação de um arquivo idêntico não duplica a fonte e que a ingestão anual não cria pagamentos mensais. `PRAGMA integrity_check` respondeu `ok`. As fontes locais e o banco de validação permanecem excluídos do Git.
 
+## Reteste da Consulta Detalhada FNS — 5 de dezembro de 2026
+
+Após o usuário informar que o serviço voltou, validei a página e a rota JSON do coletor: `curl --connect-timeout 5 --max-time 15 -sS -L ... https://consultafns.saude.gov.br/` retornou HTTP 200 (0,907 s); `/recursos/anos` retornou HTTP 200 (0,543 s). Executei a importação real por entidade para Outros Pagamentos em `2004-01` e `2025-07`.
+
+| Competência | Registros | Bruto | Desconto | Líquido | Referência | Resultado |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 2004-01 | 24 | R$ 325.079,98 | R$ 0,00 | R$ 325.079,98 | 24 / R$ 325.079,98 | Confere |
+| 2025-07 | 114 | R$ 8.980.354,22 | R$ 0,00 | R$ 8.980.354,22 | 114 / R$ 8.980.354,22 | Confere |
+
+Conferi contagens e somas diretamente em `repasse`; `cobertura` marca os registros com a fonte `FNS — Consulta Detalhada`. Todos os registros preservam nome da entidade, CPF/CNPJ da entidade, banco, agência, conta, ordem/data bancária e código de bloco. Em 2025-07 há 4 CPFs e 110 CNPJs; os 4 registros CPF têm todos esses campos preenchidos. A repetição integral da importação de 2025-07 deixou a base em 114 linhas e R$ 8.980.354,22, sem duplicação. Integridade SQLite `ok`, verificação de chaves estrangeiras vazia.
+
+O FNS devolveu `codigoBloco=0` em 105 pagamentos de 2025-07, preservados como “Sem bloco informado pelo FNS”; 9 vieram com bloco Manutenção. Não atribuí classificação aos registros sem bloco informado.
+
 ## Alternativa mensal CGU testada
 
 O acesso local a `consultafns.saude.gov.br/recursos/anos` expirou com timeout TCP na porta 443 (curl 28, 5.006 s); a tela mostrada pelo usuário ficou carregando. Isso não muda o método primário quando o serviço voltar: o coletor `FonteConsultaDetalhada` continua consultando as modalidades mês a mês, e o SQLite continua sendo a base das telas. Em paralelo, a página de downloads da [CGU](https://portaldatransparencia.gov.br/download-de-dados/transferencias) publica ZIP por mês e o [dicionário de dados](https://portaldatransparencia.gov.br/dicionario-de-dados/recursos-transferidos) declara Ano/Mês, município favorecido, órgão/UG, favorecido e valor.

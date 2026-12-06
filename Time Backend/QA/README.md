@@ -54,7 +54,25 @@ java -jar target/fns-repasses.jar importar-anual --banco dados/anual-fns.sqlite 
 java -Xmx4g -jar target/fns-repasses.jar importar-anual --banco dados/anual-fns.sqlite --arquivo dados/fontes/repasse-faf-2025.xlsx --ano 2025
 ```
 
-O XLSX exige heap maior que o padrão da JVM neste ambiente. A tela da Consulta Detalhada no print do usuário fica no estado “Aguarde”. A conferência ao nível de pagamentos de Outros Pagamentos em jan/2004 e jul/2025, incluindo a repetição da carga real mensal, ainda está pendente porque a consulta não conclui no navegador; os totais de referência anteriores permanecem documentados como referências, não como validação feita neste ciclo. [Consulta Detalhada do FNS](https://consultafns.saude.gov.br/#/detalhada)
+O XLSX exige heap maior que o padrão da JVM neste ambiente. Na tentativa anterior, a Consulta Detalhada ficou indisponível. O reteste e a conferência mensal foram concluídos na seção seguinte.
+
+## Reteste da fonte primária FNS (5 de dezembro de 2026)
+
+Depois de o usuário informar o retorno do sistema, confirmei HTTP 200 para a página e para `/recursos/anos` e executei a carga real da modalidade Outros Pagamentos:
+
+| Competência | Itens na API/SQLite | Bruto | Desconto | Líquido | Referência líquida |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2004-01 | 24 | R$ 325.079,98 | R$ 0,00 | R$ 325.079,98 | R$ 325.079,98 |
+| 2025-07 | 114 | R$ 8.980.354,22 | R$ 0,00 | R$ 8.980.354,22 | R$ 8.980.354,22 |
+
+Comandos de carga:
+
+```bash
+java -jar target/fns-repasses.jar atualizar --de 2004-01 --ate 2004-01 --tipo-consulta 3 --banco dados/fns-repasses.sqlite
+java -jar target/fns-repasses.jar atualizar --de 2025-07 --ate 2025-07 --tipo-consulta 3 --banco dados/fns-repasses.sqlite
+```
+
+As rotas `/api/totais` e `/api/repasses` devolveram os mesmos números e os campos de pagamento. Jul/2025 foi reimportado uma segunda vez; continuou em 114 itens, sem duplicação. Os 4 documentos CPF encontrados em jul/2025 mantêm nome, documento e dados bancários divulgados pelo FNS. Código de bloco `0` veio em 105 linhas e foi mantido como “Sem bloco informado”; 9 linhas têm bloco Manutenção. `PRAGMA integrity_check=ok`; `foreign_key_check` vazio. Os detalhes e saídas do SQLite estão no [checkpoint](../Continuidade%20do%20Projeto.md).
 
 ## Validação alternativa mensal CGU
 
