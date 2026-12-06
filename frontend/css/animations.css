@@ -1,0 +1,398 @@
+/* ==========================================================================
+   FNS Repasses (Alagoas) — Animações Oficiais (V7.1.3 · Animações)
+   A01: Shimmer especular na Logo YH (60fps + clip-path octogonal)
+   A02: Bandeira de Alagoas em tecido ondulando (Canvas HiDPI + fallback CSS)
+   A03: Física Tátil Neo-Pop (Hover/Press/Clique, Abas, Mapa, Modal Spring, Links ↗)
+   ========================================================================== */
+
+/* ── A01 · Brilho Especular Diagonal na Logo Oficial YH (60fps) ─────────── */
+.yh-logo-shimmer {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  /* Recorte exato no octógono da logo YH — o brilho nunca vaza para fora */
+  clip-path: polygon(
+    28% 6%,
+    72% 6%,
+    94% 28%,
+    94% 72%,
+    72% 94%,
+    28% 94%,
+    6% 72%,
+    6% 28%
+  );
+  will-change: transform;
+}
+
+.yh-logo-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  background: linear-gradient(
+    118deg,
+    transparent 30%,
+    rgba(253, 230, 138, 0.45) 47%,
+    rgba(255, 255, 255, 0.85) 50%,
+    rgba(253, 230, 138, 0.45) 53%,
+    transparent 70%
+  );
+  transform: translateX(-140%);
+  /* 2.2s sweep + 2.8s pausa = 5s ciclo contínuo a 60fps */
+  animation: yh-shimmer-sweep 5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.yh-logo-shimmer:hover::after {
+  animation: yh-shimmer-hover 0.9s cubic-bezier(0.4, 0, 0.2, 1) 1;
+}
+
+@keyframes yh-shimmer-sweep {
+  0%,
+  56% {
+    transform: translateX(-140%);
+  }
+  100% {
+    transform: translateX(140%);
+  }
+}
+
+@keyframes yh-shimmer-hover {
+  0% {
+    transform: translateX(-140%);
+  }
+  100% {
+    transform: translateX(140%);
+  }
+}
+
+/* ── A02 · Bandeira de Alagoas em Tecido Real Ondulando ao Vento ────────── */
+.al-flag-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 24px;
+  padding-left: 2px;
+}
+
+.al-flag-wrap--sm {
+  height: 18px;
+}
+
+/* Mastro metálico sutil quando usado no fallback CSS ou junto ao canvas */
+.al-flag-mast {
+  width: 2.5px;
+  height: 100%;
+  background: var(--color-ink);
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+/* Canvas 2D HiDPI 60fps (mesma física harmônica dupla do Portfólio) */
+.al-flag-canvas {
+  display: block;
+  width: 34px;
+  height: 22px;
+  cursor: pointer;
+}
+
+.al-flag-wrap--sm .al-flag-canvas {
+  width: 26px;
+  height: 17px;
+}
+
+/* Fallback CSS puro em tecido ondulando (usado se JS/Canvas não inicializar) */
+.al-flag-css {
+  position: relative;
+  width: 30px;
+  height: 20px;
+  border: 1.5px solid var(--color-ink);
+  border-radius: 2px 3px 3px 2px;
+  background: linear-gradient(
+    90deg,
+    var(--color-al-red) 0% 33.333%,
+    var(--color-surface) 33.333% 66.666%,
+    var(--color-al-blue) 66.666% 100%
+  );
+  overflow: hidden;
+  transform-origin: left center;
+  animation: al-flag-wave 2.4s ease-in-out infinite;
+  box-shadow: 1px 1px 0 var(--color-ink);
+}
+
+/* Brasão dourado estilizado no centro da faixa branca */
+.al-flag-css::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 8px;
+  transform: translate(-50%, -50%);
+  background: var(--color-gold);
+  border: 1px solid var(--color-ink);
+  border-radius: 1px 1px 4px 4px;
+}
+
+/* Luz e sombra nas dobras do tecido correndo da esquerda para a direita */
+.al-flag-css::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    95deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(0, 0, 0, 0.14) 22%,
+    rgba(255, 255, 255, 0.28) 42%,
+    rgba(0, 0, 0, 0.14) 68%,
+    rgba(255, 255, 255, 0.22) 86%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  background-size: 200% 100%;
+  animation: al-flag-sheen 2.4s linear infinite;
+  pointer-events: none;
+}
+
+.al-flag-wrap:hover .al-flag-css {
+  animation-duration: 1.75s;
+}
+
+.al-flag-wrap:hover .al-flag-css::after {
+  animation-duration: 1.75s;
+}
+
+@keyframes al-flag-wave {
+  0%,
+  100% {
+    transform: perspective(90px) rotateY(-4deg) skewY(0deg);
+  }
+  25% {
+    transform: perspective(90px) rotateY(7deg) skewY(-2deg);
+  }
+  50% {
+    transform: perspective(90px) rotateY(-6deg) skewY(1.5deg);
+  }
+  75% {
+    transform: perspective(90px) rotateY(5deg) skewY(-1.2deg);
+  }
+}
+
+@keyframes al-flag-sheen {
+  0% {
+    background-position: 160% 0;
+  }
+  100% {
+    background-position: -40% 0;
+  }
+}
+
+/* ── A03 · Física Tátil Neo-Pop (Hover, Press e Clique) ─────────────────── */
+
+/* 01 · Botões CTA & Cards Interativos */
+.neo-btn:hover:not(:disabled) {
+  transform: translate(-2px, -2px);
+  box-shadow: var(--shadow-btn-lift);
+}
+
+.neo-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: var(--shadow-btn-active);
+}
+
+.neo-btn--sm:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: var(--shadow-btn);
+}
+
+.neo-btn--sm:active:not(:disabled) {
+  transform: translate(1.5px, 1.5px);
+  box-shadow: var(--shadow-btn-active);
+}
+
+.neo-card--interactive:hover,
+.al-map-state-inset:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.neo-card--interactive:active,
+.al-map-state-inset:active {
+  transform: translate(2px, 2px);
+  box-shadow: var(--shadow-btn-active);
+}
+
+.tx-mobile-card:active,
+.month-pay-item:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: var(--shadow-sm);
+}
+
+/* 02 · Evolução Mensal → Hover eleva a barra (140ms) */
+.bar-group:hover {
+  transform: translateY(-3px);
+}
+
+.bar-group:hover .bar-rect {
+  fill: var(--color-gold);
+  stroke-width: 2;
+}
+
+.bar-group:hover .diverging-bar--pos {
+  filter: brightness(1.08);
+  stroke-width: 2;
+}
+
+.bar-group:hover .diverging-bar--neg {
+  filter: brightness(1.08);
+  stroke-width: 2;
+}
+
+/* 03 · Mapa de Alagoas → Hover no município (120ms · fill #DEB03C · demais 80%) */
+.al-map-svg:has(.al-map-muni:hover) .al-map-muni:not(:hover) {
+  opacity: 0.8;
+}
+
+.al-map-muni:hover {
+  fill: var(--color-gold) !important;
+  stroke: var(--color-ink);
+  stroke-width: 2.5;
+  opacity: 1 !important;
+}
+
+/* 04 · Abas Fichário → Aba inativa sobe -3px no hover */
+.folder-tab:not(.is-active):hover {
+  transform: translateY(-3px);
+  background: var(--color-tint);
+}
+
+/* 05 · Links Autorais (.neo-link-btn) → Subida -3px + Sombra 5px 6px + Setinha ↗ */
+.neo-link-btn:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-link-hover);
+}
+
+.neo-link-btn:hover .arrow {
+  transform: translate(2px, -2px);
+}
+
+.neo-link-btn:active {
+  transform: translate(1px, 1px);
+  box-shadow: var(--shadow-btn-active);
+}
+
+/* ── Entrada de Modais (Spring 240ms) & Mobile Bottom-Sheet ─────────────── */
+@keyframes neo-modal-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes neo-sheet-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.neo-modal-enter,
+.neo-modal-backdrop.is-open .neo-modal {
+  animation: neo-modal-enter 240ms var(--ease-spring) forwards;
+}
+
+@media (max-width: 768px) {
+  .neo-modal-backdrop.is-open .neo-modal {
+    animation: neo-sheet-enter 240ms var(--ease-spring) forwards;
+  }
+}
+
+/* ── Toast & Skeleton Shimmer ───────────────────────────────────────────── */
+@keyframes neo-toast-in {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.neo-toast {
+  animation: neo-toast-in 200ms var(--ease-spring) forwards;
+}
+
+@keyframes neo-skeleton-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.neo-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 249, 231, 0.65) 50%,
+    transparent 100%
+  );
+  animation: neo-skeleton-sweep 1.4s ease-in-out infinite;
+}
+
+/* ── Acessibilidade: Respeito Estrito a prefers-reduced-motion ──────────── */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+
+  .yh-logo-shimmer::after,
+  .al-flag-css,
+  .al-flag-css::after,
+  .neo-modal-enter,
+  .neo-modal-backdrop.is-open .neo-modal,
+  .neo-toast,
+  .neo-skeleton::after {
+    animation: none !important;
+  }
+
+  .neo-btn,
+  .neo-link-btn,
+  .neo-link-btn .arrow,
+  .neo-card--interactive,
+  .al-map-state-inset,
+  .folder-tab,
+  .bar-group,
+  .al-map-muni,
+  .mobile-nav-item,
+  .month-pay-item,
+  .sync-progress-fill {
+    transition: none !important;
+  }
+
+  .neo-btn:hover:not(:disabled),
+  .neo-link-btn:hover,
+  .neo-link-btn:hover .arrow,
+  .folder-tab:not(.is-active):hover,
+  .bar-group:hover,
+  .neo-card--interactive:hover {
+    transform: none !important;
+  }
+}

@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#142B5B" />
+  <meta name="description" content="Consulta pública e análise territorial de repasses do Fundo Nacional de Saúde (FNS) para os 102 municípios e o Fundo Estadual de Alagoas." />
+  <title>FNS Repasses · Alagoas</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo/logo-yh-escura.svg" />
+
+  <!-- Tipografia oficial (fallback local garantido sem internet) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Montserrat:wght@700;800;900&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Design System oficial V7.1.6 na ordem exata -->
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/base.css" />
+  <link rel="stylesheet" href="css/layout.css" />
+  <link rel="stylesheet" href="css/components.css" />
+  <link rel="stylesheet" href="css/animations.css" />
+  <link rel="stylesheet" href="css/print.css" />
+</head>
+<body>
+  <div class="app-page">
+    <!-- Faixa Tricolor de Alagoas no topo -->
+    <div class="alagoas-tricolor-bar" aria-hidden="true"></div>
+
+    <div class="app-shell">
+      <!-- Cabeçalho Oficial V7.1.6 -->
+      <header class="app-header">
+        <div class="app-header__top">
+          <div class="app-brand">
+            <a
+              href="#/visao-geral"
+              class="app-brand__logo yh-logo-shimmer"
+              id="brand-home-link"
+              aria-label="FNS Repasses Alagoas — Voltar para Visão Geral"
+              title="FNS Repasses · Alagoas"
+            >
+              <img src="assets/logo/logo-yh-escura.svg" alt="Logo YH" width="42" height="42" />
+            </a>
+
+            <div class="app-brand__text-col">
+              <div class="app-brand__identity">
+                <h1 class="app-brand__title">FNS Repasses</h1>
+
+                <!-- Bandeira de Alagoas animada (Canvas 2D HiDPI + fallback CSS/reduced motion) -->
+                <span class="al-flag-wrap" title="Bandeira de Alagoas" aria-hidden="true">
+                  <span class="al-flag-mast"></span>
+                  <canvas id="al-flag-canvas" class="al-flag-canvas" width="68" height="44"></canvas>
+                  <span id="al-flag-fallback" class="al-flag-css hidden" aria-hidden="true"></span>
+                </span>
+
+                <span class="neo-badge neo-badge--red app-brand__badge-desktop">ALAGOAS</span>
+              </div>
+
+              <span id="header-mobile-sub" class="app-brand__mobile-sub">
+                Janeiro a Dezembro de 2025 · Todas as modalidades
+              </span>
+            </div>
+
+            <span
+              id="header-status-desktop"
+              class="neo-pill neo-pill--pos app-brand__offline-desktop"
+              role="status"
+              aria-live="polite"
+            >
+              <span class="status-dot"></span>
+              <span>Base local · Funciona sem internet</span>
+            </span>
+
+            <span id="header-base-meta" class="app-brand__meta tabular-nums">
+              Carregando base local…
+            </span>
+          </div>
+
+          <!-- Pílula compacta visível apenas no mobile -->
+          <span
+            id="header-status-mobile"
+            class="neo-pill neo-pill--pos app-offline-pill-mobile"
+            role="status"
+            aria-live="polite"
+          >
+            <span class="status-dot"></span>
+            <span>Sem internet</span>
+          </span>
+
+          <!-- Ações Desktop -->
+          <div class="app-header__actions app-header__actions-desktop">
+            <button
+              type="button"
+              id="header-context-pill"
+              class="app-context-pill"
+              title="Recorte ativo da consulta"
+            >
+              <span class="status-dot status-dot--gold"></span>
+              <span id="header-context-text">Janeiro a Dezembro de 2025 · Todas as modalidades</span>
+            </button>
+
+            <button
+              type="button"
+              id="header-pdf-quick-btn"
+              class="neo-btn neo-btn--sm"
+              title="Abrir prévia e gerar relatório PDF A4"
+            >
+              ↓ PDF
+            </button>
+
+            <button
+              type="button"
+              id="header-sync-btn"
+              class="neo-btn neo-btn--gold"
+              title="Ir para atualização com o Portal FNS"
+            >
+              ↻ Atualizar FNS
+            </button>
+          </div>
+        </div>
+
+        <!-- 5 Abas Fichário Físicas (Desktop; ocultas em <= 768px) -->
+        <nav class="folder-tabs" role="tablist" aria-label="Navegação principal do sistema">
+          <button
+            type="button"
+            class="folder-tab is-active"
+            role="tab"
+            id="tab-visao-geral"
+            aria-selected="true"
+            aria-controls="panel-visao-geral"
+            data-tab="visao-geral"
+          >
+            <span class="folder-tab__left">
+              <span class="folder-tab__num">01</span>
+              <span class="folder-tab__label">Visão Geral</span>
+            </span>
+            <span class="folder-tab__active-tag">● ATIVA</span>
+          </button>
+
+          <button
+            type="button"
+            class="folder-tab"
+            role="tab"
+            id="tab-municipio"
+            aria-selected="false"
+            aria-controls="panel-municipio"
+            data-tab="municipio"
+          >
+            <span class="folder-tab__left">
+              <span class="folder-tab__num">02</span>
+              <span class="folder-tab__label">Município</span>
+            </span>
+            <span class="folder-tab__active-tag">● ATIVA</span>
+          </button>
+
+          <button
+            type="button"
+            class="folder-tab"
+            role="tab"
+            id="tab-lancamentos"
+            aria-selected="false"
+            aria-controls="panel-lancamentos"
+            data-tab="lancamentos"
+          >
+            <span class="folder-tab__left">
+              <span class="folder-tab__num">03</span>
+              <span class="folder-tab__label">Lançamentos</span>
+            </span>
+            <span class="folder-tab__active-tag">● ATIVA</span>
+          </button>
+
+          <button
+            type="button"
+            class="folder-tab"
+            role="tab"
+            id="tab-comparativo"
+            aria-selected="false"
+            aria-controls="panel-comparativo"
+            data-tab="comparativo"
+          >
+            <span class="folder-tab__left">
+              <span class="folder-tab__num">04</span>
+              <span class="folder-tab__label">Comparativo</span>
+            </span>
+            <span class="folder-tab__active-tag">● ATIVA</span>
+          </button>
+
+          <button
+            type="button"
+            class="folder-tab"
+            role="tab"
+            id="tab-fontes"
+            aria-selected="false"
+            aria-controls="panel-fontes"
+            data-tab="fontes"
+          >
+            <span class="folder-tab__left">
+              <span class="folder-tab__num">05</span>
+              <span class="folder-tab__label">Fontes &amp; PDF</span>
+            </span>
+            <span class="folder-tab__active-tag">● ATIVA</span>
+          </button>
+        </nav>
+      </header>
+
+      <!-- Corpo da Pasta (Fundo Creme #FFF9E7) -->
+      <main class="app-folder-body" id="app-main">
+        <!-- Banner de indisponibilidade do serviço local (só exibido em caso de erro de conexão) -->
+        <div id="api-offline-banner" class="error-banner hidden" role="alert">
+          <div>
+            <strong>Serviço local indisponível no momento.</strong>
+            <span id="api-offline-message">
+              Verifique se o servidor de dados FNS Repasses está em execução e tente novamente.
+            </span>
+          </div>
+          <button type="button" id="api-retry-btn" class="neo-btn neo-btn--sm neo-btn--gold">
+            ↻ Tentar novamente
+          </button>
+        </div>
+
+        <!-- 5 Painéis das Abas -->
+        <section
+          class="tab-panel is-active"
+          id="panel-visao-geral"
+          role="tabpanel"
+          aria-labelledby="tab-visao-geral"
+        ></section>
+
+        <section
+          class="tab-panel"
+          id="panel-municipio"
+          role="tabpanel"
+          aria-labelledby="tab-municipio"
+          hidden
+        ></section>
+
+        <section
+          class="tab-panel"
+          id="panel-lancamentos"
+          role="tabpanel"
+          aria-labelledby="tab-lancamentos"
+          hidden
+        ></section>
+
+        <section
+          class="tab-panel"
+          id="panel-comparativo"
+          role="tabpanel"
+          aria-labelledby="tab-comparativo"
+          hidden
+        ></section>
+
+        <section
+          class="tab-panel"
+          id="panel-fontes"
+          role="tabpanel"
+          aria-labelledby="tab-fontes"
+          hidden
+        ></section>
+
+        <!-- Rodapé Autoral Limpo -->
+        <footer class="app-footer">
+          <div class="app-footer__brand">
+            <div class="app-footer__logo yh-logo-shimmer">
+              <img src="assets/logo/logo-yh-escura.svg" alt="Logo YH" width="36" height="36" />
+            </div>
+            <div>
+              <div class="app-footer__author">Projeto desenvolvido por Yuri Henrique</div>
+              <div class="app-footer__sub">Design &amp; Engenharia · FNS Repasses Alagoas · Base local oficial</div>
+            </div>
+          </div>
+
+          <div class="app-footer__links">
+            <a
+              class="neo-link-btn neo-link-btn--gold"
+              href="https://briito-yuri.github.io/brito-yuri/"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Portfólio <span class="arrow" aria-hidden="true">↗</span>
+            </a>
+            <a
+              class="neo-link-btn neo-link-btn--navy"
+              href="https://github.com/briito-yuri"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              GitHub <span class="arrow" aria-hidden="true">↗</span>
+            </a>
+            <a
+              class="neo-link-btn neo-link-btn--white"
+              href="https://www.linkedin.com/in/yuri-h-santos/"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              LinkedIn <span class="arrow" aria-hidden="true">↗</span>
+            </a>
+          </div>
+        </footer>
+      </main>
+    </div>
+
+    <!-- Bottom Nav Mobile Fixa (Visível <= 768px · 5 itens unificados) -->
+    <nav class="mobile-bottom-nav" aria-label="Navegação mobile">
+      <button type="button" class="mobile-nav-item is-active" data-tab="visao-geral" aria-current="page">
+        <span class="mobile-nav-item__num">01</span>
+        <span class="mobile-nav-item__label">Geral</span>
+      </button>
+      <button type="button" class="mobile-nav-item" data-tab="municipio">
+        <span class="mobile-nav-item__num">02</span>
+        <span class="mobile-nav-item__label">Munic.</span>
+      </button>
+      <button type="button" class="mobile-nav-item" data-tab="lancamentos">
+        <span class="mobile-nav-item__num">03</span>
+        <span class="mobile-nav-item__label">Lanç.</span>
+      </button>
+      <button type="button" class="mobile-nav-item" data-tab="comparativo">
+        <span class="mobile-nav-item__num">04</span>
+        <span class="mobile-nav-item__label">Comp.</span>
+      </button>
+      <button type="button" class="mobile-nav-item" data-tab="fontes">
+        <span class="mobile-nav-item__num">05</span>
+        <span class="mobile-nav-item__label">Fontes</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Modal 06 · Card do Mês -->
+  <div
+    id="modal-card-mes"
+    class="neo-modal-backdrop"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="modal-card-mes-title"
+    aria-hidden="true"
+  ></div>
+
+  <!-- Modal 07 · Filtros Avançados FNS (11 filtros dedicados) -->
+  <div
+    id="modal-filtros-avancados"
+    class="neo-modal-backdrop"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="modal-filtros-avancados-title"
+    aria-hidden="true"
+  ></div>
+
+  <!-- Modal de Prévia de Relatório PDF (V3 · 5 modelos A4) -->
+  <div
+    id="pdf-preview-modal"
+    class="neo-modal-backdrop"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Prévia do Relatório PDF A4"
+    aria-hidden="true"
+  ></div>
+
+  <!-- Raiz dedicada para impressão nativa A4 (@media print) -->
+  <div id="pdf-print-root" class="pdf-print-root" aria-hidden="true"></div>
+
+  <!-- Container de notificações Toast -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

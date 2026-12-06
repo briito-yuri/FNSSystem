@@ -1,0 +1,133 @@
+/* ==========================================================================
+   FNS Repasses (Alagoas) — Design Tokens Oficiais
+   Tema: V7.1.6 · Alagoas × Portfólio (Neo-Pop · Unificado & Interface Limpa) + PDFs V3 (5 modelos A4)
+   Espelhado de: Team de Design/Direcao de Arte/tokens.css & tokens.json
+   ========================================================================== */
+
+/* Fontes oficiais com display=swap e fallback local seguro para uso offline */
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;700&family=Montserrat:wght@700;800&display=swap");
+
+:root {
+  /* ── Superfícies & Estrutura (Base Portfólio Quadros Web) ─────────────── */
+  --color-page-bg: #e4e1d6;
+  --color-bg: #fff9e7;
+  --color-header-bg: #eee7d6;
+  --color-surface: #ffffff;
+  --color-tint: #f6f0df;
+  --color-tint-2: #ddd5c0;
+  --color-ink: #22281e;
+  --color-text: #22281e;
+  --color-text-muted: #525a4c;
+
+  /* ── Marca & Território (Portfólio + Bandeira de Alagoas) ─────────────── */
+  --color-navy: #142b5b;
+  --color-navy-deep: #0d1d3f;
+  --color-al-blue: #1d70b8;
+  --color-blue-soft: #dceaf7;
+  --color-blue-pale: #eef5fc;
+  --color-blue-bar: #9ac2e6;
+
+  --color-gold: #deb03c;
+  --color-gold-bright: #e5be57;
+  --color-gold-soft: #f9efc7;
+  --color-gold-text: #734d0b;
+
+  --color-al-red: #c82333;
+
+  /* ── Semânticas (Negativos em Vermelho Alagoas · Positivos Verde Folha) ─ */
+  --color-neg: #c82333;
+  --color-neg-soft: #fce4e4;
+  --color-neg-pale: #fdf2f2;
+  --color-neg-text: #9b1c26;
+
+  --color-pos: #3b8744;
+  --color-pos-soft: #e1f2e3;
+  --color-pos-pale: #f1f9f2;
+  --color-pos-text: #1e5625;
+
+  /* ── Mapa Coroplético de Alagoas (4 Faixas Quantílicas) ───────────────── */
+  --color-map-bg: #f7f2e4;
+  --color-map-grid: #e2d9c2;
+  --color-map-q1: #dceaf7;
+  --color-map-q2: #94c1e8;
+  --color-map-q3: #1d70b8;
+  --color-map-q4: #142b5b;
+  --color-map-capital: #deb03c;
+  --color-map-state-inset: #deb03c;
+
+  /* ── Tipografia ───────────────────────────────────────────────────────── */
+  --font-display: "Montserrat", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Liberation Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --text-hero: 2rem;             /* 32px */
+  --text-h1: 1.375rem;           /* 22px */
+  --text-h2: 1.125rem;           /* 18px */
+  --text-card-title: 0.84375rem; /* 13.5px */
+  --text-body: 0.75rem;          /* 12px */
+  --text-caption: 0.65625rem;    /* 10.5px */
+  --text-micro: 0.5625rem;       /* 9px */
+
+  /* ── Bordas & Sombras Sólidas Neo-Pop ─────────────────────────────────── */
+  --border-card: 2px solid var(--color-ink);
+  --border-control: 1.5px solid var(--color-ink);
+  --border-modal: 2.5px solid var(--color-ink);
+  --border-subtle: 1px solid var(--color-tint-2);
+
+  --shadow-sm: 2px 2px 0 var(--color-ink);
+  --shadow-btn: 3px 3px 0 var(--color-ink);
+  --shadow-btn-hover: 4px 4px 0 var(--color-ink);
+  --shadow-btn-lift: 6px 6px 0 var(--color-ink);
+  --shadow-btn-active: 1px 1px 0 var(--color-ink);
+  --shadow-card: 4px 4px 0 var(--color-ink);
+  --shadow-card-hover: 5px 5px 0 var(--color-ink);
+  --shadow-link-hover: 5px 6px 0 var(--color-ink);
+  --shadow-modal: 6px 6px 0 var(--color-ink);
+
+  /* ── Raios de Canto ───────────────────────────────────────────────────── */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
+  --radius-pill: 999px;
+
+  /* ── Espaçamentos & Layout ────────────────────────────────────────────── */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --container-max: 1440px;
+  --mobile-nav-height: 64px;
+
+  /* ── Z-Index Organizado ───────────────────────────────────────────────── */
+  --z-base: 1;
+  --z-tab-active: 5;
+  --z-sticky: 20;
+  --z-tooltip: 40;
+  --z-nav: 60;
+  --z-drawer: 80;
+  --z-modal: 100;
+  --z-toast: 120;
+
+  /* ── Transições & Foco ────────────────────────────────────────────────── */
+  --ease-neo: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.2, 0.9, 0.25, 1);
+  --transition-fast: 120ms var(--ease-neo);
+  --transition-med: 180ms var(--ease-neo);
+  --focus-ring: 3px solid var(--color-al-blue);
+}
+
+/* ── Escala Tipográfica Mobile (V7.1.6 · Mobile 390px) ──────────────────── */
+@media (max-width: 768px) {
+  :root {
+    --text-hero: 1.5rem;          /* 24px */
+    --text-h1: 1.125rem;          /* 18px */
+    --text-h2: 0.9375rem;         /* 15px */
+    --text-card-title: 0.78125rem;/* 12.5px */
+    --text-caption: 0.625rem;     /* 10px */
+    --text-micro: 0.53125rem;     /* 8.5px */
+  }
+}

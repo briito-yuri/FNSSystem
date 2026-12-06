@@ -1,0 +1,1541 @@
+/**
+ * Motor Modular dos 5 Relatórios PDF A4 Oficiais — Relatórios de PDFs · V3
+ * FNS Repasses (Alagoas)
+ *
+ * Modelos suportados:
+ * - 'resumido'    -> PDF 01 · Resumido (Executivo 1 pág.)
+ * - 'detalhado'   -> PDF 02 · Detalhado (Analítico Multi-página com thead repetível)
+ * - 'comparativo' -> PDF 03 · Comparativo A × B
+ * - 'municipio'   -> PDF 04 · Relatório do Município (Raio-X Municipal, 1 de 102, nunca AL)
+ * - 'ficha-ob'    -> PDF 05 · Ficha do Pagamento / OB (Comprovante de Repasse)
+ *
+ * Regras invioláveis:
+ * - Interface 100% limpa (sem caixas técnicas de Procedência/CGU ou Regras de Segurança).
+ * - Alerta de lacunas exibido SOMENTE quando coberturaRecorte.faltantes.length > 0.
+ * - Fundo Estadual (AL) estritamente separado de Maceió (2704302).
+ * - Valores em centavos inteiros; "—" em campos vazios; "Sem bloco informado pelo FNS" preservado.
+ */
+
+import {
+  getCoberturaRecorte,
+  getComparacao,
+  getRepassePorId,
+  getRepasses,
+  getResumo,
+  getResumoMunicipios,
+  getTotais,
+  isAbortError,
+} from './api.js';
+
+import {
+  EMPTY_DISPLAY,
+  MESES_CURTOS,
+  escapeHtml,
+  formatCompetenciaCurta,
+  formatCompetenciaPorExtenso,
+  formatCurrencyCompact,
+  formatCurrencyFromCentavos,
+  formatDataBr,
+  formatDataHoraBr,
+  formatDocumento,
+  formatInteger,
+  formatModalidade,
+  formatPercent,
+  formatPeriodoPorExtenso,
+  safeText,
+} from './formatters.js';
+
+import {
+  CODIGO_FUNDO_ESTADUAL,
+  MUNICIPIO_PADRAO_DASHBOARD,
+  TIPOS_RELATORIO_PDF,
+  abrirRelatorioPdf,
+  fecharRelatorioPdf,
+  getFiltrosParaApi,
+  getParamsComparacaoParaApi,
+  getState,
+} from './state.js';
+
+import { getMunicipioAlagoas } from './alagoas-map-data.js';
+
+const LOGO_CLARA = 'assets/logo/logo-yh-clara.svg';
+const LOGO_ESCURA = 'assets/logo/logo-yh-escura.svg';
+const SEM_BLOCO_LABEL = 'Sem bloco informado pelo FNS';
+const PDF_DETAILED_MAX_ROWS = 2000;
+const PDF_PAGE_SIZE = 500;
+
+const MODEL_META = Object.freeze({
+  resumido: {
+    kicker: 'RELATÓRIO RESUMIDO · A4',
+    title: 'Relatório Executivo de Repasses FNS',
+    modalTitle: 'PDF 01 · Relatório Resumido (A4)',
+    footerTag: 'Relatório Resumido',
+  },
+  detalhado: {
+    kicker: 'RELATÓRIO DETALHADO · MULTI-PÁGINA',
+    title: 'Relatório Analítico de Lançamentos FNS',
+    modalTitle: 'PDF 02 · Relatório Detalhado Multi-página (A4)',
+    footerTag: 'Relatório Detalhado',
+  },
+  comparativo: {
+    kicker: 'RELATÓRIO COMPARATIVO · A4',
+    title: 'Comparativo Lado a Lado (A × B)',
+    modalTitle: 'PDF 03 · Comparativo A × B (A4)',
+    footerTag: 'Relatório Comparativo',
+  },
+  municipio: {
+    kicker: 'RELATÓRIO DO MUNICÍPIO · A4',
+    title: 'Raio-X Municipal — FNS Repasses',
+    modalTitle: 'PDF 04 · Relatório do Município (A4)',
+    footerTag: 'Relatório do Município',
+  },
+  'ficha-ob': {
+    kicker: 'FICHA DO PAGAMENTO · OB',
+    title: 'Comprovante de Repasse — Ordem Bancária',
+    modalTitle: 'PDF 05 · Ficha do Pagamento / OB (A4)',
+    footerTag: 'Ficha do Pagamento / OB',
+  },
+});
+
+let activeAbortController = null;
+let activeEscHandler = null;
+let lastPreviewContext = null;
+
+function intCentavos(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.trunc(n) : 0;
+}
+
+function nowFormatted() {
+  return formatDataHoraBr(new Date().toISOString());
+}
+
+function describeMunicipio(code) {
+  if (!code) return 'Todos os 102 municípios + Fundo Estadual (AL)';
+  if (String(code).toUpperCase() === CODIGO_FUNDO_ESTADUAL) {
+    return 'Fundo Estadual de Saúde de Alagoas (AL)';
+  }
+  const m = getMunicipioAlagoas(code);
+  return m ? `${m.nome} (IBGE ${m.codigoIbge})` : String(code);
+}
+
+function coverageSignature(cov) {
+  if (!cov || typeof cov !== 'object') return '';
+  const cobertos = (cov.cobertos || [])
+    .map((c) => `${c.ano}-${c.mes}-${c.tipoConsulta}:${c.quantidade}:${c.atualizadaEm || ''}`)
+    .sort()
+    .join('|');
+  const faltantes = (cov.faltantes || [])
+    .map((f) => `${f.ano}-${f.mes}-${f.tipoConsulta}`)
+    .sort()
+    .join('|');
+  return `${cov.de || ''}..${cov.ate || ''}#${cobertos}#${faltantes}`;
+}
+
+/* ============================================================================
+ * Containers DOM (#pdf-preview-modal e #pdf-print-root)
+ * ============================================================================ */
+
+function ensurePrintRoot() {
+  let root = document.getElementById('pdf-print-root');
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'pdf-print-root';
+    root.className = 'pdf-print-root';
+    root.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(root);
+  }
+  return root;
+}
+
+function ensurePreviewModal() {
+  let backdrop = document.getElementById('pdf-preview-modal');
+  if (!backdrop) {
+    backdrop = document.createElement('div');
+    backdrop.id = 'pdf-preview-modal';
+    backdrop.className = 'neo-modal-backdrop';
+    backdrop.setAttribute('role', 'dialog');
+    backdrop.setAttribute('aria-modal', 'true');
+    backdrop.setAttribute('aria-labelledby', 'pdf-preview-modal-title');
+    document.body.appendChild(backdrop);
+  }
+  return backdrop;
+}
+
+function renderModalShell(backdrop, { title, subtitle = '', ready = false, bodyHtml = '' }) {
+  backdrop.innerHTML = `
+    <div class="neo-modal" style="max-width: 920px;">
+      <div class="alagoas-tricolor-bar"></div>
+      <div class="neo-modal__header">
+        <div class="neo-modal__title-wrap">
+          <div class="neo-modal__kicker">Prévia de Impressão · Formato A4</div>
+          <div class="neo-modal__title" id="pdf-preview-modal-title">${escapeHtml(title)}</div>
+          ${subtitle ? `<div style="font-size:12px; color:#DCEAF7;">${escapeHtml(subtitle)}</div>` : ''}
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <button
+            type="button"
+            class="neo-btn neo-btn--gold"
+            data-pdf-print-btn
+            ${ready ? '' : 'disabled'}
+          >⎙ Imprimir / Salvar PDF</button>
+          <button
+            type="button"
+            class="neo-modal__close"
+            data-pdf-close-btn
+            aria-label="Fechar prévia do relatório"
+          >✕</button>
+        </div>
+      </div>
+      <div class="neo-modal__body" style="background: var(--color-page-bg); align-items: center;" data-pdf-preview-body>
+        ${bodyHtml}
+      </div>
+    </div>
+  `;
+
+  backdrop.querySelector('[data-pdf-close-btn]')?.addEventListener('click', () => {
+    closePdfReportPreview();
+  });
+
+  backdrop.querySelector('[data-pdf-print-btn]')?.addEventListener('click', () => {
+    triggerNativePrint();
+  });
+
+  backdrop.onclick = (ev) => {
+    if (ev.target === backdrop) {
+      closePdfReportPreview();
+    }
+  };
+}
+
+function triggerNativePrint() {
+  const printRoot = ensurePrintRoot();
+  if (!printRoot.innerHTML.trim()) return;
+
+  document.body.classList.add('is-printing-pdf');
+
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    document.body.classList.remove('is-printing-pdf');
+  };
+
+  window.addEventListener('afterprint', cleanup, { once: true });
+
+  // Fallback seguro caso o navegador não dispare afterprint
+  setTimeout(() => {
+    window.print();
+    setTimeout(cleanup, 1200);
+  }, 60);
+}
+
+/* ============================================================================
+ * Blocos Comuns das Folhas A4 (Cabeçalho, Cobertura Condicional, Rodapé, SVGs)
+ * ============================================================================ */
+
+function buildPdfHeader({ kicker, title, subtitle, emitidoEm, pageLabel = 'Página 1 de 1' }) {
+  return `
+    <header class="pdf-header">
+      <div class="pdf-header__tricolor"></div>
+      <div class="pdf-header__inner">
+        <div class="pdf-header__brand">
+          <img class="pdf-header__logo" src="${LOGO_CLARA}" alt="Logo YH" />
+          <div>
+            <div class="pdf-header__kicker">${escapeHtml(kicker)}</div>
+            <div class="pdf-header__title">${escapeHtml(title)}</div>
+            <div class="pdf-header__subtitle">${escapeHtml(subtitle)}</div>
+          </div>
+        </div>
+        <div class="pdf-header__meta">
+          <div class="pdf-header__meta-line">FNS REPASSES · ALAGOAS</div>
+          <div class="pdf-header__meta-line">Emitido: ${escapeHtml(emitidoEm)}</div>
+          <div class="pdf-header__page-pill">${escapeHtml(pageLabel)}</div>
+        </div>
+      </div>
+    </header>
+  `;
+}
+
+function buildPdfFooter({ emitidoEm, footerTag, pageLabel = 'Página 1 de 1' }) {
+  return `
+    <footer class="pdf-footer">
+      <div class="pdf-footer__left">
+        <img class="pdf-footer__logo" src="${LOGO_ESCURA}" alt="Logo YH" />
+        <div>
+          <div class="pdf-footer__author">FNS Repasses Alagoas · Projeto desenvolvido por Yuri Henrique</div>
+          <div>Fonte: FNS — Consulta Detalhada · Gerado em ${escapeHtml(emitidoEm)} · ${escapeHtml(footerTag)}</div>
+        </div>
+      </div>
+      <div class="tabular-nums" style="font-weight:700;">${escapeHtml(pageLabel)}</div>
+    </footer>
+  `;
+}
+
+function buildCoverageLine(cobertura) {
+  if (!cobertura) return '';
+  const faltantes = cobertura.faltantes || [];
+  const cobertos = cobertura.cobertos || [];
+  const zeros = cobertos.filter((c) => intCentavos(c.quantidade) === 0).length;
+
+  // Mostra alerta de lacunas SOMENTE quando faltantes.length > 0
+  if (faltantes.length > 0) {
+    const amostra = faltantes
+      .slice(0, 6)
+      .map((f) => `${formatCompetenciaCurta(f)} (${formatModalidade(f.tipoConsulta)})`)
+      .join(', ');
+    const resto = faltantes.length > 6 ? ` e +${faltantes.length - 6}` : '';
+    return `
+      <div class="pdf-filters-box__coverage pdf-filters-box__coverage--warn">
+        Atenção: ${escapeHtml(formatInteger(faltantes.length))} competência(s) ausente(s) neste período (${escapeHtml(amostra)}${escapeHtml(resto)}) não entram nos totais abaixo.
+      </div>
+    `;
+  }
+
+  const zeroNote =
+    zeros > 0 ? ` · ${formatInteger(zeros)} competência(s) consultada(s) sem pagamentos` : '';
+  return `
+    <div class="pdf-filters-box__coverage">
+      ✓ Período 100% coberto na base local (${escapeHtml(formatInteger(cobertos.length))} competências-modalidade${escapeHtml(zeroNote)}).
+    </div>
+  `;
+}
+
+function summarizeActiveFilters(filtros = {}) {
+  const parts = [];
+  parts.push(`<strong>Período:</strong> ${escapeHtml(formatPeriodoPorExtenso(filtros.de, filtros.ate))}`);
+  parts.push(`<strong>Território:</strong> ${escapeHtml(describeMunicipio(filtros.municipio))}`);
+  parts.push(`<strong>Modalidade:</strong> ${escapeHtml(formatModalidade(filtros.tipoConsulta))}`);
+
+  if (filtros.bloco?.length) {
+    parts.push(`<strong>Bloco:</strong> ${escapeHtml(filtros.bloco.join(', '))}`);
+  }
+  if (filtros.tipoRepasse?.length) {
+    parts.push(`<strong>Tipo de repasse:</strong> ${escapeHtml(filtros.tipoRepasse.join(', '))}`);
+  }
+  if (filtros.componente?.length) {
+    parts.push(`<strong>Componente:</strong> ${escapeHtml(filtros.componente.join(', '))}`);
+  }
+  if (filtros.acao?.length) {
+    parts.push(`<strong>Ação:</strong> ${escapeHtml(filtros.acao.join(', '))}`);
+  }
+  if (filtros.esfera?.length) {
+    parts.push(`<strong>Esfera:</strong> ${escapeHtml(filtros.esfera.join(', '))}`);
+  }
+  if (filtros.entidade) {
+    parts.push(`<strong>Entidade:</strong> ${escapeHtml(filtros.entidade)}`);
+  }
+  if (filtros.documento?.length) {
+    parts.push(`<strong>Documento:</strong> ${escapeHtml(filtros.documento.join(', '))}`);
+  }
+  if (filtros.ordemBancaria?.length) {
+    parts.push(`<strong>Ordem Bancária:</strong> ${escapeHtml(filtros.ordemBancaria.join(', '))}`);
+  }
+  if (filtros.portaria?.length) {
+    parts.push(`<strong>Portaria:</strong> ${escapeHtml(filtros.portaria.join(', '))}`);
+  }
+  if (filtros.processo?.length) {
+    parts.push(`<strong>Processo:</strong> ${escapeHtml(filtros.processo.join(', '))}`);
+  }
+  if (filtros.proposta?.length) {
+    parts.push(`<strong>Proposta:</strong> ${escapeHtml(filtros.proposta.join(', '))}`);
+  }
+  if (filtros.dataObDe || filtros.dataObAte) {
+    parts.push(
+      `<strong>Data OB:</strong> ${escapeHtml(formatDataBr(filtros.dataObDe))} a ${escapeHtml(formatDataBr(filtros.dataObAte))}`
+    );
+  }
+  if (filtros.busca) {
+    parts.push(`<strong>Busca:</strong> "${escapeHtml(filtros.busca)}"`);
+  }
+
+  return parts.join(' &nbsp;·&nbsp; ');
+}
+
+function buildMiniMonthlySvg(serieMensal, { stacked = false } = {}) {
+  if (!serieMensal || serieMensal.length === 0) {
+    return `<div style="font-size:9px; color:#525A4C; padding:12px 0;">Sem série mensal disponível para este recorte.</div>`;
+  }
+
+  const slice = serieMensal.slice(-12);
+  const maxVal = Math.max(100, ...slice.map((s) => intCentavos(s.totalCentavos ?? s.liquidoCentavos))) * 1.16;
+  const soma = slice.reduce((acc, s) => acc + intCentavos(s.totalCentavos ?? s.liquidoCentavos), 0);
+  const media = Math.round(soma / slice.length);
+
+  const svgW = 420;
+  const svgH = 122;
+  const padL = 8;
+  const padR = 8;
+  const padT = 18;
+  const padB = 22;
+  const plotW = svgW - padL - padR;
+  const plotH = svgH - padT - padB;
+  const slotW = plotW / slice.length;
+  const barW = Math.max(10, Math.min(24, slotW * 0.62));
+
+  let peakVal = -1;
+  let peakIdx = -1;
+  slice.forEach((s, i) => {
+    const v = intCentavos(s.totalCentavos ?? s.liquidoCentavos);
+    if (v > peakVal) {
+      peakVal = v;
+      peakIdx = i;
+    }
+  });
+
+  const bars = slice
+    .map((s, idx) => {
+      const cx = padL + idx * slotW + slotW / 2;
+      const x = cx - barW / 2;
+      const total = intCentavos(s.totalCentavos ?? s.liquidoCentavos);
+      const labelMes =
+        s.mes >= 1 && s.mes <= 12 ? MESES_CURTOS[s.mes - 1] : formatCompetenciaCurta(s.competencia);
+      const valTxt = formatCurrencyCompact(total).replace(/^R\$\s*/, '');
+
+      if (stacked) {
+        const faf = intCentavos(s.fafCentavos);
+        const out = intCentavos(s.outrosCentavos);
+        const fafH = faf > 0 ? Math.max(2, (faf / maxVal) * plotH) : 0;
+        const outH = out > 0 ? Math.max(2, (out / maxVal) * plotH) : 0;
+        const fafY = padT + plotH - fafH;
+        const outY = fafY - outH;
+        const topY = Math.min(fafY, outY);
+        return `
+          ${fafH > 0 ? `<rect x="${x.toFixed(1)}" y="${fafY.toFixed(1)}" width="${barW.toFixed(1)}" height="${fafH.toFixed(1)}" fill="${idx === peakIdx ? '#142B5B' : '#1D70B8'}" stroke="#22281E" stroke-width="1" rx="1.5"></rect>` : ''}
+          ${outH > 0 ? `<rect x="${x.toFixed(1)}" y="${outY.toFixed(1)}" width="${barW.toFixed(1)}" height="${outH.toFixed(1)}" fill="#DEB03C" stroke="#22281E" stroke-width="1" rx="1.5"></rect>` : ''}
+          <text x="${cx.toFixed(1)}" y="${Math.max(10, topY - 3).toFixed(1)}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="7.5" font-weight="700" fill="#22281E">${escapeHtml(valTxt)}</text>
+          <text x="${cx.toFixed(1)}" y="${svgH - 6}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="8" font-weight="700" fill="#525A4C">${escapeHtml(labelMes)}</text>
+        `;
+      }
+
+      const h = total > 0 ? Math.max(3, (total / maxVal) * plotH) : 1.5;
+      const y = padT + plotH - h;
+      const fill = idx === peakIdx ? '#142B5B' : '#94C1E8';
+      return `
+        <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" fill="${fill}" stroke="#22281E" stroke-width="1" rx="2"></rect>
+        <text x="${cx.toFixed(1)}" y="${Math.max(10, y - 3).toFixed(1)}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="7.5" font-weight="700" fill="#22281E">${escapeHtml(valTxt)}</text>
+        <text x="${cx.toFixed(1)}" y="${svgH - 6}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="8" font-weight="700" fill="#525A4C">${escapeHtml(labelMes)}</text>
+      `;
+    })
+    .join('');
+
+  const meanY = padT + plotH - (media / maxVal) * plotH;
+  const meanLine = stacked
+    ? `<line x1="${padL}" y1="${meanY.toFixed(1)}" x2="${svgW - padR}" y2="${meanY.toFixed(1)}" stroke="#C82333" stroke-width="1.4" stroke-dasharray="4 3"></line>`
+    : '';
+
+  return `
+    <svg viewBox="0 0 ${svgW} ${svgH}" style="width:100%; height:auto; display:block;">
+      <line x1="${padL}" y1="${padT + plotH}" x2="${svgW - padR}" y2="${padT + plotH}" stroke="#22281E" stroke-width="1.2"></line>
+      ${bars}
+      ${meanLine}
+    </svg>
+  `;
+}
+
+function buildMiniDivergentSvg(itens) {
+  if (!itens || itens.length === 0) {
+    return `<div style="font-size:9px; color:#525A4C; padding:10px 0;">Sem série mensal comparável entre os dois lados.</div>`;
+  }
+  const slice = itens.slice(0, 12);
+  const maxAbs = Math.max(1, ...slice.map((i) => Math.abs(i.diferencaCentavos)));
+  const svgW = 680;
+  const svgH = 128;
+  const padL = 12;
+  const padR = 12;
+  const padT = 18;
+  const padB = 22;
+  const plotW = svgW - padL - padR;
+  const plotH = svgH - padT - padB;
+  const zeroY = padT + plotH / 2;
+  const halfH = plotH / 2 - 12;
+  const slotW = plotW / slice.length;
+  const barW = Math.max(12, Math.min(28, slotW * 0.58));
+
+  const bars = slice
+    .map((it, idx) => {
+      const cx = padL + idx * slotW + slotW / 2;
+      const x = cx - barW / 2;
+      const isPos = it.diferencaCentavos >= 0;
+      const h = it.diferencaCentavos === 0 ? 1.5 : Math.max(3, (Math.abs(it.diferencaCentavos) / maxAbs) * halfH);
+      const y = isPos ? zeroY - h : zeroY;
+      const fill = isPos ? '#3B8744' : '#C82333';
+      const txtColor = isPos ? '#1E5625' : '#9B1C26';
+      const valTxt = formatCurrencyCompact(it.diferencaCentavos, { signed: true }).replace('R$ ', '');
+      const valY = isPos ? Math.max(10, y - 3) : Math.min(svgH - padB + 8, y + h + 9);
+
+      return `
+        <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" fill="${fill}" stroke="#22281E" stroke-width="1" rx="1.5"></rect>
+        <text x="${cx.toFixed(1)}" y="${valY.toFixed(1)}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="7.5" font-weight="700" fill="${txtColor}">${escapeHtml(valTxt)}</text>
+        <text x="${cx.toFixed(1)}" y="${svgH - 5}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="8" font-weight="700" fill="#525A4C">${escapeHtml(it.label)}</text>
+      `;
+    })
+    .join('');
+
+  return `
+    <svg viewBox="0 0 ${svgW} ${svgH}" style="width:100%; height:auto; display:block; background:linear-gradient(to bottom, #F1F9F2 0% 50%, #FDF2F2 50% 100%); border:1px solid #22281E; border-radius:4px;">
+      <line x1="${padL}" y1="${zeroY.toFixed(1)}" x2="${svgW - padR}" y2="${zeroY.toFixed(1)}" stroke="#22281E" stroke-width="1.5"></line>
+      ${bars}
+    </svg>
+  `;
+}
+
+function groupResumoByMonth(resumo = []) {
+  const map = new Map();
+  for (const r of resumo) {
+    const key = `${r.ano}-${String(r.mes).padStart(2, '0')}`;
+    if (!map.has(key)) {
+      map.set(key, {
+        competencia: key,
+        ano: r.ano,
+        mes: r.mes,
+        liquidoCentavos: 0,
+        fafCentavos: 0,
+        outrosCentavos: 0,
+        quantidade: 0,
+      });
+    }
+    const item = map.get(key);
+    const liq = intCentavos(r.liquidoCentavos);
+    item.liquidoCentavos += liq;
+    item.quantidade += intCentavos(r.quantidade);
+    if (Number(r.tipoConsulta) === 2) item.fafCentavos += liq;
+    else item.outrosCentavos += liq;
+  }
+  return [...map.values()].sort((a, b) => a.competencia.localeCompare(b.competencia));
+}
+
+function groupResumoByBloco(resumo = []) {
+  const map = new Map();
+  for (const r of resumo) {
+    const nome = safeText(r.bloco, SEM_BLOCO_LABEL);
+    if (!map.has(nome)) {
+      map.set(nome, { bloco: nome, liquidoCentavos: 0, quantidade: 0 });
+    }
+    const entry = map.get(nome);
+    entry.liquidoCentavos += intCentavos(r.liquidoCentavos);
+    entry.quantidade += intCentavos(r.quantidade);
+  }
+  return [...map.values()].sort((a, b) => b.liquidoCentavos - a.liquidoCentavos);
+}
+
+/* ============================================================================
+ * Geradores dos 5 Modelos Oficiais A4 (Relatórios de PDFs · V3)
+ * ============================================================================ */
+
+async function generatePdfResumido(context, signal) {
+  const filtros = context.filtros || getFiltrosParaApi(getState().filtrosGlobais);
+  const [totais, resumo, municipios, cobertura] = await Promise.all([
+    getTotais(filtros, { signal }),
+    getResumo(filtros, { signal }),
+    getResumoMunicipios(filtros, { signal }),
+    getCoberturaRecorte(filtros, { signal }),
+  ]);
+
+  const emitidoEm = nowFormatted();
+  const meta = MODEL_META.resumido;
+  const periodoTxt = formatPeriodoPorExtenso(filtros.de, filtros.ate);
+  const modTxt = formatModalidade(filtros.tipoConsulta);
+
+  const liqTotal = intCentavos(totais?.liquidoCentavos);
+  const brutoTotal = totais?.brutoCentavos !== null && totais?.brutoCentavos !== undefined ? intCentavos(totais.brutoCentavos) : null;
+  const descTotal = totais?.descontoCentavos !== null && totais?.descontoCentavos !== undefined ? intCentavos(totais.descontoCentavos) : null;
+  const qtdTotal = intCentavos(totais?.quantidade);
+  const pctPreservacao = brutoTotal && brutoTotal > 0 ? (liqTotal / brutoTotal) * 100 : null;
+  const pctDesconto = brutoTotal && brutoTotal > 0 && descTotal !== null ? (descTotal / brutoTotal) * 100 : null;
+
+  const top7 = (municipios || []).slice(0, 7);
+  const top7Rows = top7
+    .map((m, idx) => {
+      const isState = String(m.codigoMunicipio).toUpperCase() === CODIGO_FUNDO_ESTADUAL;
+      const pct = liqTotal > 0 ? (intCentavos(m.liquidoCentavos) / liqTotal) * 100 : 0;
+      return `
+        <tr class="${isState ? 'pdf-row--state' : ''}">
+          <td class="tabular-nums">#${String(idx + 1).padStart(2, '0')}</td>
+          <td>${escapeHtml(m.municipio)}${isState ? ' <em>(Separado de Maceió)</em>' : ''}</td>
+          <td class="tabular-nums">${escapeHtml(m.codigoMunicipio)}</td>
+          <td class="text-right tabular-nums">${escapeHtml(formatInteger(m.quantidade))}</td>
+          <td class="text-right tabular-nums"><strong>${escapeHtml(formatCurrencyFromCentavos(m.liquidoCentavos))}</strong></td>
+          <td class="text-right tabular-nums">${escapeHtml(formatPercent(pct))}</td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  const serieMensal = groupResumoByMonth(resumo);
+  const blocos = groupResumoByBloco(resumo);
+  const blocosRows = blocos
+    .slice(0, 6)
+    .map((b) => {
+      const pct = liqTotal > 0 ? (b.liquidoCentavos / liqTotal) * 100 : 0;
+      const isSem = b.bloco === SEM_BLOCO_LABEL;
+      return `
+        <div style="display:flex; justify-content:space-between; gap:8px; padding:4px 0; border-bottom:1px solid #E6DFCB; font-size:9px; ${isSem ? 'background:#F9EFC7; padding:4px 6px; border-radius:3px;' : ''}">
+          <span style="font-weight:${isSem ? '700' : '600'};">${escapeHtml(b.bloco)}</span>
+          <span class="tabular-nums" style="white-space:nowrap;"><strong>${escapeHtml(formatCurrencyFromCentavos(b.liquidoCentavos))}</strong> (${escapeHtml(formatPercent(pct))})</span>
+        </div>
+      `;
+    })
+    .join('');
+
+  // Garante preservação de Sem bloco informado caso esteja fora dos top 6
+  const semBlocoExtra =
+    blocos.slice(6).find((b) => b.bloco === SEM_BLOCO_LABEL) || null;
+  const semBlocoHtml = semBlocoExtra
+    ? `<div style="margin-top:4px; background:#F9EFC7; padding:4px 6px; border:1px solid #22281E; border-radius:3px; font-size:8.5px;">
+        <strong>${escapeHtml(SEM_BLOCO_LABEL)}:</strong> ${escapeHtml(formatCurrencyFromCentavos(semBlocoExtra.liquidoCentavos))} (${escapeHtml(formatInteger(semBlocoExtra.quantidade))} lanç.)
+      </div>`
+    : '';
+
+  const lider = top7[0];
+  const fundoState = (municipios || []).find((m) => String(m.codigoMunicipio).toUpperCase() === CODIGO_FUNDO_ESTADUAL);
+  const picoMes = [...serieMensal].sort((a, b) => b.liquidoCentavos - a.liquidoCentavos)[0];
+
+  const html = `
+    <article class="pdf-sheet">
+      ${buildPdfHeader({
+        kicker: meta.kicker,
+        title: meta.title,
+        subtitle: `${periodoTxt} · ${modTxt}`,
+        emitidoEm,
+      })}
+      <div class="pdf-body">
+        <div class="pdf-filters-box pdf-block">
+          <div class="pdf-filters-box__title">Filtros ativos do recorte</div>
+          <div>${summarizeActiveFilters(filtros)}</div>
+          ${buildCoverageLine(cobertura)}
+        </div>
+
+        <div class="pdf-kpi-row pdf-block">
+          <div class="pdf-kpi-box pdf-kpi-box--hero">
+            <div class="pdf-kpi-box__label">Total Líquido</div>
+            <div class="pdf-kpi-box__value">${escapeHtml(formatCurrencyFromCentavos(liqTotal))}</div>
+            <div class="pdf-kpi-box__meta">${escapeHtml(periodoTxt)}</div>
+          </div>
+          <div class="pdf-kpi-box">
+            <div class="pdf-kpi-box__label">Valor Bruto</div>
+            <div class="pdf-kpi-box__value">${escapeHtml(formatCurrencyFromCentavos(brutoTotal))}</div>
+            <div class="pdf-kpi-box__meta">${pctPreservacao !== null ? `Preservação líquida: ${escapeHtml(formatPercent(pctPreservacao))}` : 'Total bruto informado'}</div>
+          </div>
+          <div class="pdf-kpi-box">
+            <div class="pdf-kpi-box__label">Descontos Retidos</div>
+            <div class="pdf-kpi-box__value">${escapeHtml(formatCurrencyFromCentavos(descTotal))}</div>
+            <div class="pdf-kpi-box__meta">${pctDesconto !== null ? `${escapeHtml(formatPercent(pctDesconto))} do valor bruto` : '—'}</div>
+          </div>
+          <div class="pdf-kpi-box">
+            <div class="pdf-kpi-box__label">Lançamentos</div>
+            <div class="pdf-kpi-box__value">${escapeHtml(formatInteger(qtdTotal))}</div>
+            <div class="pdf-kpi-box__meta">${escapeHtml(formatInteger((municipios || []).length))} destino(s)</div>
+          </div>
+        </div>
+
+        <section class="pdf-section pdf-block">
+          <div class="pdf-section__head">
+            <div class="pdf-section__title">01 · Principais Destinos em Alagoas (Top 7)</div>
+            <div style="font-size:8px; font-weight:700; color:#E5BE57;">AL ≠ Maceió (2704302)</div>
+          </div>
+          <div class="pdf-section__body">
+            <div class="pdf-note-box">
+              <strong>Separação territorial:</strong> O Fundo Estadual de Saúde (AL) é contabilizado de forma independente e nunca somado ao município de Maceió (2704302).
+            </div>
+            <table class="pdf-table">
+              <thead>
+                <tr>
+                  <th>Pos.</th>
+                  <th>Destino</th>
+                  <th>Código</th>
+                  <th class="text-right">Lanç.</th>
+                  <th class="text-right">Valor Líquido</th>
+                  <th class="text-right">% Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${top7Rows || '<tr><td colspan="6">Nenhum destino encontrado neste recorte.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <div class="pdf-two-col pdf-block">
+          <section class="pdf-section">
+            <div class="pdf-section__head pdf-section__head--tint">
+              <div class="pdf-section__title">02 · Evolução Mensal</div>
+            </div>
+            <div class="pdf-section__body">
+              ${buildMiniMonthlySvg(serieMensal)}
+            </div>
+          </section>
+
+          <section class="pdf-section">
+            <div class="pdf-section__head pdf-section__head--tint">
+              <div class="pdf-section__title">03 · Blocos de Financiamento</div>
+            </div>
+            <div class="pdf-section__body">
+              ${blocosRows || '<div style="font-size:9px; color:#525A4C;">Sem blocos registrados.</div>'}
+              ${semBlocoHtml}
+            </div>
+          </section>
+        </div>
+
+        <div class="pdf-summary-box pdf-block">
+          <div class="pdf-filters-box__title">04 · Síntese Executiva do Recorte</div>
+          <ul class="pdf-bullet-list">
+            <li>Foram consolidados <strong>${escapeHtml(formatInteger(qtdTotal))} lançamentos</strong> totalizando <strong>${escapeHtml(formatCurrencyFromCentavos(liqTotal))}</strong> líquidos em ${escapeHtml(periodoTxt)} (${escapeHtml(modTxt)}).</li>
+            ${lider ? `<li>O maior destino no recorte foi <strong>${escapeHtml(lider.municipio)}</strong> com <strong>${escapeHtml(formatCurrencyFromCentavos(lider.liquidoCentavos))}</strong>${fundoState && lider.codigoMunicipio !== 'AL' ? `, enquanto o Fundo Estadual (AL) somou ${escapeHtml(formatCurrencyFromCentavos(fundoState.liquidoCentavos))}` : ''}.</li>` : ''}
+            ${picoMes ? `<li>O maior volume mensal ocorreu em <strong>${escapeHtml(formatCompetenciaPorExtenso(picoMes.competencia))}</strong> (${escapeHtml(formatCurrencyFromCentavos(picoMes.liquidoCentavos))}).</li>` : ''}
+          </ul>
+          <div class="pdf-source-caption">Fonte: FNS — Consulta Detalhada · Gerado em ${escapeHtml(emitidoEm)}</div>
+        </div>
+      </div>
+      ${buildPdfFooter({ emitidoEm, footerTag: meta.footerTag })}
+    </article>
+  `;
+
+  return { html, subtitle: `${periodoTxt} · ${modTxt}` };
+}
+
+async function generatePdfDetalhado(context, signal, onProgress) {
+  const st = getState();
+  const filtros = context.filtros || getFiltrosParaApi(st.filtrosGlobais);
+  const ordenarPor = context.ordenarPor || st.lancamentos.ordenarPor || 'periodo';
+  const direcao = context.direcao || st.lancamentos.direcao || 'desc';
+  const maxRows = Math.max(100, Number(context.maxRows) || PDF_DETAILED_MAX_ROWS);
+
+  // Leitura silenciosa de cobertura ANTES das páginas (detecção de atualização simultânea)
+  const [coberturaAntes, totais] = await Promise.all([
+    getCoberturaRecorte(filtros, { signal }),
+    getTotais(filtros, { signal }),
+  ]);
+
+  const totalEsperado = intCentavos(totais?.quantidade);
+  const alvoLinhas = Math.min(totalEsperado, maxRows);
+  const itens = [];
+  let deslocamento = 0;
+
+  while (itens.length < alvoLinhas) {
+    const limite = Math.min(PDF_PAGE_SIZE, alvoLinhas - itens.length);
+    onProgress?.(`Carregando lançamentos (${formatInteger(itens.length)} de ${formatInteger(alvoLinhas)})...`);
+    const page = await getRepasses(
+      { ...filtros, ordenarPor, direcao, limite, deslocamento },
+      { signal }
+    );
+    const batch = page?.itens || [];
+    if (batch.length === 0) break;
+    itens.push(...batch);
+    deslocamento += batch.length;
+    if (batch.length < limite) break;
+  }
+
+  // Leitura silenciosa de cobertura DEPOIS das páginas
+  const coberturaDepois = await getCoberturaRecorte(filtros, { signal });
+  const baseMudouDuranteGeracao =
+    coverageSignature(coberturaAntes) !== coverageSignature(coberturaDepois);
+
+  const emitidoEm = nowFormatted();
+  const meta = MODEL_META.detalhado;
+  const periodoTxt = formatPeriodoPorExtenso(filtros.de, filtros.ate);
+  const modTxt = formatModalidade(filtros.tipoConsulta);
+  const truncado = totalEsperado > itens.length;
+
+  let somaLiquidoListado = 0;
+  const rowsHtml = itens
+    .map((row) => {
+      const rep = row.repasse || {};
+      const det = rep.detalhes || {};
+      const isState = String(rep.codigoMunicipio).toUpperCase() === CODIGO_FUNDO_ESTADUAL;
+      const liq = intCentavos(rep.liquidoCentavos);
+      somaLiquidoListado += liq;
+
+      const ob = safeText(det.numeroOrdemBancaria);
+      const dataOb = formatDataBr(det.dataOrdemBancaria);
+      const entidade = safeText(det.entidade, rep.municipio);
+      const doc = formatDocumento(det.cnpjOuCpfEntidade);
+      const bloco = safeText(rep.bloco, SEM_BLOCO_LABEL);
+      const acao = safeText(det.acao, '');
+      const bancoInfo = [det.banco, det.agencia, det.conta].filter(Boolean).join(' · ') || EMPTY_DISPLAY;
+
+      return `
+        <tr class="${isState ? 'pdf-row--state' : ''}">
+          <td class="tabular-nums">
+            <strong>OB ${escapeHtml(ob)}</strong><br />
+            <span style="color:#525A4C; font-size:8.5px;">${escapeHtml(dataOb)} · #${escapeHtml(String(row.id))}</span>
+          </td>
+          <td>
+            <strong>${escapeHtml(rep.municipio)}</strong> (${escapeHtml(rep.codigoMunicipio)})<br />
+            <span style="font-size:8.5px;">${escapeHtml(entidade)}</span><br />
+            <span style="color:#525A4C; font-size:8px;">${escapeHtml(doc)}</span>
+          </td>
+          <td>
+            <strong>${escapeHtml(formatModalidade(row.tipoConsulta))}</strong><br />
+            <span style="font-size:8.5px;">${escapeHtml(bloco)}</span>
+            ${acao ? `<br /><span style="color:#525A4C; font-size:8px;">${escapeHtml(acao.slice(0, 75))}${acao.length > 75 ? '…' : ''}</span>` : ''}
+          </td>
+          <td class="tabular-nums" style="font-size:8.5px;">${escapeHtml(bancoInfo)}</td>
+          <td class="text-right tabular-nums">
+            <strong>${escapeHtml(formatCurrencyFromCentavos(liq))}</strong><br />
+            <span style="color:#525A4C; font-size:8px;">Desc: ${escapeHtml(formatCurrencyFromCentavos(rep.descontoCentavos))}</span>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  const avisoMudancaHumana = baseMudouDuranteGeracao
+    ? `<div class="pdf-filters-box__coverage pdf-filters-box__coverage--gold">
+        Os dados locais foram atualizados enquanto este relatório era preparado. Feche e abra novamente para gerar com os números mais recentes.
+      </div>`
+    : '';
+
+  const avisoTruncamento = truncado
+    ? `<div class="pdf-note-box">
+        Este recorte possui <strong>${escapeHtml(formatInteger(totalEsperado))} lançamentos</strong>. Para manter a impressão ágil, estão listados os <strong>${escapeHtml(formatInteger(itens.length))} primeiros registros</strong> conforme a ordenação atual. Para o arquivo integral, utilize <strong>Exportar CSV</strong>.
+      </div>`
+    : '';
+
+  const html = `
+    <article class="pdf-sheet">
+      ${buildPdfHeader({
+        kicker: meta.kicker,
+        title: meta.title,
+        subtitle: `${periodoTxt} · ${modTxt} · ${formatInteger(totalEsperado)} lançamento(s)`,
+        emitidoEm,
+        pageLabel: 'Multi-página',
+      })}
+      <div class="pdf-body">
+        <div class="pdf-filters-box pdf-block">
+          <div class="pdf-filters-box__title">Filtros aplicados no relatório analítico</div>
+          <div>${summarizeActiveFilters(filtros)}</div>
+          ${buildCoverageLine(coberturaDepois)}
+          ${avisoMudancaHumana}
+        </div>
+
+        ${avisoTruncamento}
+
+        <table class="pdf-table">
+          <thead>
+            <tr>
+              <th>OB / Data</th>
+              <th>Destino · Beneficiário / Doc.</th>
+              <th>Modalidade · Bloco · Ação</th>
+              <th>Banco · Ag. · Conta</th>
+              <th class="text-right">Valor Líquido</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml || '<tr><td colspan="5">Nenhum lançamento encontrado para os filtros aplicados.</td></tr>'}
+          </tbody>
+        </table>
+
+        <div class="pdf-totals-box pdf-block">
+          ${truncado ? `
+            <div class="pdf-totals-row">
+              <span>Subtotal dos ${escapeHtml(formatInteger(itens.length))} lançamentos listados acima</span>
+              <strong class="tabular-nums">${escapeHtml(formatCurrencyFromCentavos(somaLiquidoListado))}</strong>
+            </div>
+          ` : ''}
+          <div class="pdf-totals-row">
+            <span>Valor Bruto do recorte (${escapeHtml(formatInteger(totalEsperado))} lançamentos)</span>
+            <strong class="tabular-nums">${escapeHtml(formatCurrencyFromCentavos(totais?.brutoCentavos))}</strong>
+          </div>
+          <div class="pdf-totals-row">
+            <span>Descontos retidos no recorte</span>
+            <strong class="tabular-nums">${escapeHtml(formatCurrencyFromCentavos(totais?.descontoCentavos))}</strong>
+          </div>
+          <div class="pdf-totals-row pdf-totals-row--grand">
+            <span>TOTAL LÍQUIDO GERAL DO RECORTE</span>
+            <span class="tabular-nums">${escapeHtml(formatCurrencyFromCentavos(totais?.liquidoCentavos))}</span>
+          </div>
+        </div>
+      </div>
+      ${buildPdfFooter({ emitidoEm, footerTag: meta.footerTag, pageLabel: 'Multi-página' })}
+    </article>
+  `;
+
+  return { html, subtitle: `${periodoTxt} · ${formatInteger(itens.length)} registros` };
+}
+
+async function generatePdfComparativo(context, signal) {
+  const st = getState();
+  const compState = context.comparativo || st.comparativo;
+  const params = context.params || getParamsComparacaoParaApi(compState);
+  const data = context.data || (await getComparacao(params, { signal }));
+
+  const emitidoEm = nowFormatted();
+  const meta = MODEL_META.comparativo;
+
+  const isMunicipios = compState.modo === 'municipios';
+  const labelA =
+    context.labelA ||
+    (isMunicipios
+      ? describeMunicipio(compState.municipioA)
+      : formatPeriodoPorExtenso(compState.deA, compState.ateA));
+  const labelB =
+    context.labelB ||
+    (isMunicipios
+      ? describeMunicipio(compState.municipioB)
+      : formatPeriodoPorExtenso(compState.deB, compState.ateB));
+
+  const totA = data?.ladoA?.totais || {};
+  const totB = data?.ladoB?.totais || {};
+  const diff = data?.diferenca || {};
+
+  const liqA = intCentavos(totA.liquidoCentavos);
+  const liqB = intCentavos(totB.liquidoCentavos);
+  const diffLiq = intCentavos(diff.liquidoCentavos);
+  const isNeg = diffLiq < 0;
+  const varPct = diff.variacaoPercentualLiquido;
+
+  const ticketA = totA.quantidade > 0 ? Math.round(liqA / totA.quantidade) : null;
+  const ticketB = totB.quantidade > 0 ? Math.round(liqB / totB.quantidade) : null;
+
+  // Série divergente mensal (B - A por mês)
+  const mesesA = groupResumoByMonth(data?.ladoA?.resumo || []);
+  const mesesB = groupResumoByMonth(data?.ladoB?.resumo || []);
+  const mapA = new Map(mesesA.map((m) => [isMunicipios ? m.competencia : String(m.mes), m]));
+  const mapB = new Map(mesesB.map((m) => [isMunicipios ? m.competencia : String(m.mes), m]));
+  const keys = [...new Set([...mapA.keys(), ...mapB.keys()])].sort((a, b) =>
+    isMunicipios ? a.localeCompare(b) : Number(a) - Number(b)
+  );
+
+  const divergentSerie = keys.map((k) => {
+    const valA = intCentavos(mapA.get(k)?.liquidoCentavos);
+    const valB = intCentavos(mapB.get(k)?.liquidoCentavos);
+    const lbl = isMunicipios ? formatCompetenciaCurta(k) : MESES_CURTOS[Number(k) - 1] || k;
+    return { label: lbl, diferencaCentavos: valB - valA };
+  });
+
+  // Tabela comparativa por bloco + indicadores
+  const blocosA = new Map(groupResumoByBloco(data?.ladoA?.resumo || []).map((b) => [b.bloco, b.liquidoCentavos]));
+  const blocosB = new Map(groupResumoByBloco(data?.ladoB?.resumo || []).map((b) => [b.bloco, b.liquidoCentavos]));
+  const todosBlocos = [...new Set([...blocosA.keys(), ...blocosB.keys()])];
+
+  const rowsBlocos = todosBlocos.slice(0, 8).map((bloco) => {
+    const a = intCentavos(blocosA.get(bloco));
+    const b = intCentavos(blocosB.get(bloco));
+    const d = b - a;
+    const p = a > 0 ? (d / a) * 100 : null;
+    return { label: bloco, a, b, d, p };
+  });
+
+  const tableRowsHtml = rowsBlocos
+    .map((r) => `
+      <tr>
+        <td>${escapeHtml(r.label)}</td>
+        <td class="text-right tabular-nums">${escapeHtml(formatCurrencyFromCentavos(r.a))}</td>
+        <td class="text-right tabular-nums">${escapeHtml(formatCurrencyFromCentavos(r.b))}</td>
+        <td class="text-right tabular-nums" style="color:${r.d < 0 ? '#9B1C26' : '#1E5625'}; font-weight:700;">
+          ${escapeHtml(formatCurrencyFromCentavos(r.d, { signed: true }))}
+        </td>
+        <td class="text-right tabular-nums" style="color:${r.d < 0 ? '#9B1C26' : '#1E5625'}; font-weight:700;">
+          ${escapeHtml(formatPercent(r.p, { signed: true }))}
+        </td>
+      </tr>
+    `)
+    .join('');
+
+  const faltantesA = data?.ladoA?.cobertura?.faltantes || [];
+  const faltantesB = data?.ladoB?.cobertura?.faltantes || [];
+  const alertaLacunas =
+    faltantesA.length > 0 || faltantesB.length > 0
+      ? `<div class="pdf-filters-box__coverage pdf-filters-box__coverage--warn">
+          Atenção: há competências ausentes no recorte comparado (Lado A: ${faltantesA.length} · Lado B: ${faltantesB.length}).
+        </div>`
+      : '';
+
+  const html = `
+    <article class="pdf-sheet">
+      ${buildPdfHeader({
+        kicker: meta.kicker,
+        title: meta.title,
+        subtitle: `${labelA} × ${labelB}`,
+        emitidoEm,
+      })}
+      <div class="pdf-body">
+        ${alertaLacunas ? `<div class="pdf-block">${alertaLacunas}</div>` : ''}
+
+        <div class="pdf-compare-top pdf-block">
+          <div class="pdf-compare-card pdf-compare-card--a">
+            <div class="pdf-kpi-box__label">Lado A</div>
+            <div style="font-weight:800; font-size:11px;">${escapeHtml(labelA)}</div>
+            <div class="pdf-kpi-box__value" style="color:#1D70B8;">${escapeHtml(formatCurrencyFromCentavos(liqA))}</div>
+            <div class="pdf-kpi-box__meta">${escapeHtml(formatInteger(totA.quantidade))} lanç. · Ticket: ${escapeHtml(formatCurrencyFromCentavos(ticketA))}</div>
+          </div>
+
+          <div class="pdf-compare-card ${isNeg ? 'pdf-compare-card--diff-neg' : 'pdf-compare-card--diff-pos'}">
+            <div class="pdf-kpi-box__label">Diferença (B − A)</div>
+            <div class="pdf-kpi-box__value">${escapeHtml(formatCurrencyFromCentavos(diffLiq, { signed: true }))}</div>
+            <div style="font-family:Liberation Mono,monospace; font-weight:800; font-size:11px;">
+              ${isNeg ? '▼' : '▲'} ${escapeHtml(formatPercent(varPct, { signed: true }))} · ${escapeHtml(formatInteger(diff.quantidade))} lanç.
+            </div>
+          </div>
+
+          <div class="pdf-compare-card pdf-compare-card--b">
+            <div class="pdf-kpi-box__label">Lado B</div>
+            <div style="font-weight:800; font-size:11px;">${escapeHtml(labelB)}</div>
+            <div class="pdf-kpi-box__value">${escapeHtml(formatCurrencyFromCentavos(liqB))}</div>
+            <div class="pdf-kpi-box__meta">${escapeHtml(formatInteger(totB.quantidade))} lanç. · Ticket: ${escapeHtml(formatCurrencyFromCentavos(ticketB))}</div>
+          </div>
+        </div>
+
+        <section class="pdf-section pdf-block">
+          <div class="pdf-section__head">
+            <div class="pdf-section__title">01 · Diferença Mensal (Pra cima = alta · Pra baixo = queda)</div>
+          </div>
+          <div class="pdf-section__body">
+            ${buildMiniDivergentSvg(divergentSerie)}
+          </div>
+        </section>
+
+        <section class="pdf-section pdf-block">
+          <div class="pdf-section__head pdf-section__head--tint">
+            <div class="pdf-section__title">02 · Comparação por Bloco de Financiamento</div>
+          </div>
+          <div class="pdf-section__body">
+            <table class="pdf-table">
+              <thead>
+                <tr>
+                  <th>Bloco / Categoria</th>
+                  <th class="text-right">Lado A</th>
+                  <th class="text-right">Lado B</th>
+                  <th class="text-right">Diferença (B − A)</th>
+                  <th class="text-right">Variação</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${tableRowsHtml || '<tr><td colspan="5">Sem blocos para comparação.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <div class="pdf-summary-box pdf-block">
+          <div class="pdf-filters-box__title">03 · Síntese Executiva do Comparativo</div>
+          <ul class="pdf-bullet-list">
+            <li><strong>Volume líquido:</strong> ${escapeHtml(labelB)} registrou <strong>${escapeHtml(formatCurrencyFromCentavos(diffLiq, { signed: true }))}</strong> (${escapeHtml(formatPercent(varPct, { signed: true }))}) em relação a ${escapeHtml(labelA)}.</li>
+            <li><strong>Lançamentos e ticket médio:</strong> Lado A teve ${escapeHtml(formatInteger(totA.quantidade))} lançamentos (ticket ${escapeHtml(formatCurrencyFromCentavos(ticketA))}); Lado B teve ${escapeHtml(formatInteger(totB.quantidade))} lançamentos (ticket ${escapeHtml(formatCurrencyFromCentavos(ticketB))}).</li>
+            <li><strong>Valores brutos e descontos:</strong> Bruto A ${escapeHtml(formatCurrencyFromCentavos(totA.brutoCentavos))} vs Bruto B ${escapeHtml(formatCurrencyFromCentavos(totB.brutoCentavos))}.</li>
+          </ul>
+          <div class="pdf-source-caption">Fonte: FNS — Consulta Detalhada · Gerado em ${escapeHtml(emitidoEm)}</div>
+        </div>
+      </div>
+      ${buildPdfFooter({ emitidoEm, footerTag: meta.footerTag })}
+    </article>
+  `;
+
+  return { html, subtitle: `${labelA} × ${labelB}` };
+}
+
+async function generatePdfMunicipio(context, signal) {
+  const st = getState();
+  let codigo = String(context.codigoMunicipio || st.municipioDashboard || MUNICIPIO_PADRAO_DASHBOARD).trim();
+  // REGRA INVIOLÁVEL: PDF 04 é exclusivamente de 1 dos 102 municípios (nunca AL)
+  if (!codigo || codigo.toUpperCase() === CODIGO_FUNDO_ESTADUAL) {
+    codigo = MUNICIPIO_PADRAO_DASHBOARD;
+  }
+
+  const munInfo = getMunicipioAlagoas(codigo);
+  const nomeMun = munInfo?.nome || context.nomeMunicipio || codigo;
+  const meso = munInfo?.mesorregiao || 'Alagoas';
+
+  const baseFiltros = context.filtros || getFiltrosParaApi(st.filtrosGlobais);
+  const filtrosMun = { ...baseFiltros, municipio: codigo };
+  const filtrosSemMun = { ...baseFiltros };
+  delete filtrosSemMun.municipio;
+
+  const [totais, resumo, todosMunicipios, cobertura, amostraRepasses] = await Promise.all([
+    getTotais(filtrosMun, { signal }),
+    getResumo(filtrosMun, { signal }),
+    getResumoMunicipios(filtrosSemMun, { signal }),
+    getCoberturaRecorte(filtrosMun, { signal }),
+    getRepasses({ ...filtrosMun, limite: 500, deslocamento: 0, ordenarPor: 'liquido', direcao: 'desc' }, { signal }),
+  ]);
+
+  const emitidoEm = nowFormatted();
+  const meta = MODEL_META.municipio;
+  const periodoTxt = formatPeriodoPorExtenso(filtrosMun.de, filtrosMun.ate);
+
+  // Ranking estritamente municipal (exclui AL da média e da posição 1..102)
+  const apenasMunicipios = (todosMunicipios || []).filter(
+    (m) => String(m.codigoMunicipio).toUpperCase() !== CODIGO_FUNDO_ESTADUAL
+  );
+  const totalMunicipalAl = apenasMunicipios.reduce((acc, m) => acc + intCentavos(m.liquidoCentavos), 0);
+  const media102 = apenasMunicipios.length > 0 ? Math.round(totalMunicipalAl / 102) : 0;
+  const posIdx = apenasMunicipios.findIndex((m) => String(m.codigoMunicipio) === codigo);
+  const posicaoTxt = posIdx >= 0 ? `#${posIdx + 1} de 102` : '—';
+
+  const liqMun = intCentavos(totais?.liquidoCentavos);
+  const pctMunicipal = totalMunicipalAl > 0 ? (liqMun / totalMunicipalAl) * 100 : 0;
+  const qtdMun = intCentavos(totais?.quantidade);
+  const ticketMedio = qtdMun > 0 ? Math.round(liqMun / qtdMun) : null;
+
+  const serieMensal = groupResumoByMonth(resumo);
+  const fafTotal = serieMensal.reduce((acc, s) => acc + s.fafCentavos, 0);
+  const outTotal = serieMensal.reduce((acc, s) => acc + s.outrosCentavos, 0);
+  const blocos = groupResumoByBloco(resumo);
+
+  // Top 5 ações agregadas dos lançamentos carregados
+  const acoesMap = new Map();
+  for (const row of amostraRepasses?.itens || []) {
+    const det = row.repasse?.detalhes || {};
+    const acaoNome = safeText(det.acao, 'Ação não detalhada');
+    acoesMap.set(acaoNome, (acoesMap.get(acaoNome) || 0) + intCentavos(row.repasse?.liquidoCentavos));
+  }
+  const top5Acoes = [...acoesMap.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5);
+
+  const picoMes = [...serieMensal].sort((a, b) => b.liquidoCentavos - a.liquidoCentavos)[0];
+  const menorMes = [...serieMensal].sort((a, b) => a.liquidoCentavos - b.liquidoCentavos)[0];
+
+  const html = `
+    <article class="pdf-sheet">
+      ${buildPdfHeader({
+        kicker: meta.kicker,
+        title: `Raio-X Municipal — ${nomeMun} (${codigo})`,
+        subtitle: `${periodoTxt} · ${meso} · Apenas esfera municipal`,
+        emitidoEm,
+      })}
+      <div class="pdf-body">
+        <div class="pdf-filters-box pdf-block">
+          <div class="pdf-filters-box__title">Município e recorte selecionado</div>
+          <div>
+            <strong>Município:</strong> ${escapeHtml(nomeMun)} (IBGE ${escapeHtml(codigo)}) &nbsp;·&nbsp;
+            <strong>Posição em Alagoas:</strong> ${escapeHtml(posicaoTxt)} (${escapeHtml(formatPercent(pctMunicipal))} do total municipal) &nbsp;·&nbsp;
+            <strong>Período:</strong> ${escapeHtml(periodoTxt)}
+          </div>
+          <div style="font-size:8.5px; color:#734D0B;">Apenas esfera municipal — o Fundo Estadual de Saúde (AL) não entra neste relatório.</div>
+          ${buildCoverageLine(cobertura)}
+        </div>
+
+        <div class="pdf-kpi-row pdf-block">
+          <div class="pdf-kpi-box pdf-kpi-box--hero">
+            <div class="pdf-kpi-box__label">Total Líquido</div>
+            <div class="pdf-kpi-box__value">${escapeHtml(formatCurrencyFromCentavos(liqMun))}</div>
+            <div class="pdf-kpi-box__meta">F. a Fundo: ${escapeHtml(formatCurrencyCompact(fafTotal))} · Outros: ${escapeHtml(formatCurrencyCompact(outTotal))}</div>
+          </div>
+          <div class="pdf-kpi-box">
+            <div class="pdf-kpi-box__label">Valor Bruto</div>
+            <div class="pdf-kpi-box__value">${escapeHtml(formatCurrencyFromCentavos(totais?.brutoCentavos))}</div>
+            <div class="pdf-kpi-box__meta">Descontos: ${escapeHtml(formatCurrencyFromCentavos(totais?.descontoCentavos))}</div>
+          </div>
+          <div class="pdf-kpi-box">
+            <div class="pdf-kpi-box__label">Lançamentos</div>
+            <div class="pdf-kpi-box__value">${escapeHtml(formatInteger(qtdMun))}</div>
+            <div class="pdf-kpi-box__meta">Ticket médio: ${escapeHtml(formatCurrencyFromCentavos(ticketMedio))}</div>
+          </div>
+          <div class="pdf-kpi-box" style="background:#F9EFC7;">
+            <div class="pdf-kpi-box__label">Posição em AL</div>
+            <div class="pdf-kpi-box__value">${escapeHtml(posicaoTxt)}</div>
+            <div class="pdf-kpi-box__meta">Média 102 mun.: ${escapeHtml(formatCurrencyCompact(media102))}</div>
+          </div>
+        </div>
+
+        <section class="pdf-section pdf-block">
+          <div class="pdf-section__head">
+            <div class="pdf-section__title">01 · Evolução Mensal Empilhada + Linha de Média</div>
+            <div style="font-size:8px; color:#E5BE57;">Azul: Fundo a Fundo · Dourado: Outros · Tracejado: Média</div>
+          </div>
+          <div class="pdf-section__body">
+            ${buildMiniMonthlySvg(serieMensal, { stacked: true })}
+          </div>
+        </section>
+
+        <div class="pdf-two-col pdf-two-col--equal pdf-block">
+          <section class="pdf-section">
+            <div class="pdf-section__head pdf-section__head--tint">
+              <div class="pdf-section__title">02 · Blocos de Financiamento</div>
+            </div>
+            <div class="pdf-section__body">
+              ${blocos
+                .slice(0, 6)
+                .map((b) => {
+                  const p = liqMun > 0 ? (b.liquidoCentavos / liqMun) * 100 : 0;
+                  return `<div style="display:flex; justify-content:space-between; gap:6px; padding:3px 0; border-bottom:1px solid #E6DFCB; font-size:8.5px;">
+                    <span>${escapeHtml(b.bloco)}</span>
+                    <strong class="tabular-nums" style="white-space:nowrap;">${escapeHtml(formatCurrencyFromCentavos(b.liquidoCentavos))} (${escapeHtml(formatPercent(p))})</strong>
+                  </div>`;
+                })
+                .join('') || '<div style="font-size:9px;">Sem blocos no recorte.</div>'}
+            </div>
+          </section>
+
+          <section class="pdf-section">
+            <div class="pdf-section__head pdf-section__head--tint">
+              <div class="pdf-section__title">03 · Top 5 Ações e Programas</div>
+            </div>
+            <div class="pdf-section__body">
+              ${top5Acoes
+                .map(
+                  ([nome, val], idx) => `<div style="display:flex; justify-content:space-between; gap:6px; padding:3px 0; border-bottom:1px solid #E6DFCB; font-size:8.5px;">
+                    <span><strong>0${idx + 1}.</strong> ${escapeHtml(nome.slice(0, 48))}${nome.length > 48 ? '…' : ''}</span>
+                    <strong class="tabular-nums" style="white-space:nowrap;">${escapeHtml(formatCurrencyCompact(val))}</strong>
+                  </div>`
+                )
+                .join('') || '<div style="font-size:9px;">Sem ações detalhadas neste recorte.</div>'}
+            </div>
+          </section>
+        </div>
+
+        <div class="pdf-summary-box pdf-block">
+          <div class="pdf-filters-box__title">04 · Síntese Executiva e Sazonalidade</div>
+          <ul class="pdf-bullet-list">
+            <li><strong>${escapeHtml(nomeMun)}</strong> recebeu <strong>${escapeHtml(formatCurrencyFromCentavos(liqMun))}</strong> em ${escapeHtml(periodoTxt)}, ocupando a posição <strong>${escapeHtml(posicaoTxt)}</strong> entre os municípios alagoanos.</li>
+            ${picoMes ? `<li><strong>Maior mês:</strong> ${escapeHtml(formatCompetenciaPorExtenso(picoMes.competencia))} (${escapeHtml(formatCurrencyFromCentavos(picoMes.liquidoCentavos))}).</li>` : ''}
+            ${menorMes && menorMes.competencia !== picoMes?.competencia ? `<li><strong>Menor mês:</strong> ${escapeHtml(formatCompetenciaPorExtenso(menorMes.competencia))} (${escapeHtml(formatCurrencyFromCentavos(menorMes.liquidoCentavos))}).</li>` : ''}
+            <li><strong>Composição por modalidade:</strong> Fundo a Fundo representou ${escapeHtml(formatPercent(liqMun > 0 ? (fafTotal / liqMun) * 100 : 0))} e Outros Pagamentos ${escapeHtml(formatPercent(liqMun > 0 ? (outTotal / liqMun) * 100 : 0))}.</li>
+          </ul>
+          <div class="pdf-source-caption">Fonte: FNS — Consulta Detalhada · Gerado em ${escapeHtml(emitidoEm)}</div>
+        </div>
+      </div>
+      ${buildPdfFooter({ emitidoEm, footerTag: meta.footerTag })}
+    </article>
+  `;
+
+  return { html, subtitle: `${nomeMun} (${codigo}) · ${periodoTxt}` };
+}
+
+async function generatePdfFichaOb(context, signal) {
+  const st = getState();
+  const id = context.id ?? context.repasse?.id ?? st.lancamentos.detalheId ?? st.modais.detalheLancamentoId;
+  let item = context.repasse || null;
+
+  if (!item && id) {
+    item = await getRepassePorId(id, { signal });
+  }
+  if (!item) {
+    throw new Error('Selecione um lançamento específico na aba Lançamentos para gerar a Ficha do Pagamento / OB.');
+  }
+
+  const rep = item.repasse || {};
+  const det = rep.detalhes || {};
+  const compExtenso = formatCompetenciaPorExtenso({ ano: item.ano, mes: item.mes });
+
+  // Busca contexto do mês (peso no destino e no total de Alagoas)
+  const [totDestinoMes, totAlMes] = await Promise.all([
+    getTotais({ ano: item.ano, mes: item.mes, municipio: rep.codigoMunicipio }, { signal }).catch(() => null),
+    getTotais({ ano: item.ano, mes: item.mes }, { signal }).catch(() => null),
+  ]);
+
+  const emitidoEm = nowFormatted();
+  const meta = MODEL_META['ficha-ob'];
+
+  const obNumero = safeText(det.numeroOrdemBancaria);
+  const liq = intCentavos(rep.liquidoCentavos);
+  const bruto = rep.brutoCentavos !== null && rep.brutoCentavos !== undefined ? intCentavos(rep.brutoCentavos) : null;
+  const pctDestino =
+    totDestinoMes && intCentavos(totDestinoMes.liquidoCentavos) > 0
+      ? (liq / intCentavos(totDestinoMes.liquidoCentavos)) * 100
+      : null;
+  const pctAlagoas =
+    totAlMes && intCentavos(totAlMes.liquidoCentavos) > 0
+      ? (liq / intCentavos(totAlMes.liquidoCentavos)) * 100
+      : null;
+  const preservacao = bruto && bruto > 0 ? (liq / bruto) * 100 : null;
+  const isState = String(rep.codigoMunicipio).toUpperCase() === CODIGO_FUNDO_ESTADUAL;
+
+  const acaoCompleta = det.codigoAcao && det.acao
+    ? `${det.codigoAcao} — ${det.acao}`
+    : safeText(det.acao || det.codigoAcao);
+
+  const html = `
+    <article class="pdf-sheet">
+      ${buildPdfHeader({
+        kicker: meta.kicker,
+        title: `Comprovante de Repasse — OB ${obNumero}`,
+        subtitle: `Registro #${item.id} · ${compExtenso} · ${formatModalidade(item.tipoConsulta)}`,
+        emitidoEm,
+      })}
+      <div class="pdf-body">
+        <div class="pdf-ob-hero pdf-block">
+          <div>
+            <div class="pdf-kv-label">Ordem Bancária (OB)</div>
+            <div class="pdf-ob-hero__code">OB ${escapeHtml(obNumero)}</div>
+            <div style="margin-top:4px; font-size:9.5px; color:#525A4C;">
+              Registro interno <strong>#${escapeHtml(String(item.id))}</strong> · Competência <strong>${escapeHtml(compExtenso)}</strong>
+            </div>
+            <div style="margin-top:6px; display:flex; gap:5px; flex-wrap:wrap;">
+              <span class="neo-badge neo-badge--navy">${escapeHtml(formatModalidade(item.tipoConsulta))}</span>
+              <span class="neo-badge neo-badge--blue-soft">${escapeHtml(safeText(det.esferaAdministrativa || rep.tipoRepasse))}</span>
+              ${det.competenciaParcela || det.parcela ? `<span class="neo-badge neo-badge--gold-soft">Parcela: ${escapeHtml(safeText(det.competenciaParcela || det.parcela))}</span>` : ''}
+            </div>
+          </div>
+
+          <div class="pdf-ob-hero__amount-box">
+            <div class="pdf-kv-label" style="color:#22281E;">Valor Líquido Creditado</div>
+            <div class="pdf-ob-hero__amount-val tabular-nums">${escapeHtml(formatCurrencyFromCentavos(liq))}</div>
+            <div style="font-size:9px; border-top:1px solid rgba(34,40,30,0.25); padding-top:4px; margin-top:2px;">
+              Bruto: <strong>${escapeHtml(formatCurrencyFromCentavos(rep.brutoCentavos))}</strong> ·
+              Descontos: <strong>${escapeHtml(formatCurrencyFromCentavos(rep.descontoCentavos))}</strong>
+            </div>
+          </div>
+        </div>
+
+        <section class="pdf-section pdf-block">
+          <div class="pdf-section__head">
+            <div class="pdf-section__title">01 · Beneficiário e Destino Territorial</div>
+          </div>
+          <div class="pdf-section__body">
+            <div class="pdf-kv-grid">
+              <div class="pdf-kv-item--full">
+                <div class="pdf-kv-label">Entidade / Beneficiário</div>
+                <div class="pdf-kv-value">${escapeHtml(safeText(det.entidade, rep.municipio))}</div>
+              </div>
+              <div>
+                <div class="pdf-kv-label">CPF / CNPJ / UG</div>
+                <div class="pdf-kv-value tabular-nums">${escapeHtml(formatDocumento(det.cnpjOuCpfEntidade))}</div>
+              </div>
+              <div>
+                <div class="pdf-kv-label">Esfera Administrativa</div>
+                <div class="pdf-kv-value">${escapeHtml(safeText(det.esferaAdministrativa, rep.tipoRepasse))}${isState ? ' (AL — não somado a Maceió 2704302)' : ''}</div>
+              </div>
+              <div>
+                <div class="pdf-kv-label">Município / Território</div>
+                <div class="pdf-kv-value">${escapeHtml(safeText(rep.municipio))}</div>
+              </div>
+              <div>
+                <div class="pdf-kv-label">Código Territorial</div>
+                <div class="pdf-kv-value tabular-nums">${escapeHtml(safeText(rep.codigoMunicipio))}</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="pdf-section pdf-block">
+          <div class="pdf-section__head pdf-section__head--tint">
+            <div class="pdf-section__title">02 · Classificação Orçamentária e SUS</div>
+          </div>
+          <div class="pdf-section__body">
+            <div class="pdf-kv-grid">
+              <div>
+                <div class="pdf-kv-label">Bloco de Financiamento</div>
+                <div class="pdf-kv-value">${escapeHtml(safeText(rep.bloco, SEM_BLOCO_LABEL))}</div>
+              </div>
+              <div>
+                <div class="pdf-kv-label">Grupo / Componente</div>
+                <div class="pdf-kv-value">${escapeHtml(safeText(det.componente || det.grupo))}</div>
+              </div>
+              <div class="pdf-kv-item--full">
+                <div class="pdf-kv-label">Ação Detalhada</div>
+                <div class="pdf-kv-value">${escapeHtml(acaoCompleta)}</div>
+              </div>
+              <div>
+                <div class="pdf-kv-label">Tipo de Repasse</div>
+                <div class="pdf-kv-value">${escapeHtml(safeText(rep.tipoRepasse))}</div>
+              </div>
+              <div>
+                <div class="pdf-kv-label">Modalidade</div>
+                <div class="pdf-kv-value">${escapeHtml(formatModalidade(item.tipoConsulta))}</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="pdf-section pdf-block">
+          <div class="pdf-section__head pdf-section__head--tint">
+            <div class="pdf-section__title">03 · Dados Bancários e Documentação Oficial</div>
+          </div>
+          <div class="pdf-section__body" style="background:#EEF5FC;">
+            <div class="pdf-kv-grid">
+              <div>
+                <div class="pdf-kv-label">Banco</div>
+                <div class="pdf-kv-value tabular-nums">${escapeHtml(safeText(det.banco))}</div>
+              </div>
+              <div>
+                <div class="pdf-kv-label">Data da Ordem Bancária</div>
+                <div class="pdf-kv-value tabular-nums">${escapeHtml(formatDataBr(det.dataOrdemBancaria))}</div>
+              </div>
+              <div>
+                <div class="pdf-kv-label">Agência</div>
+                <div class="pdf-kv-value tabular-nums">${escapeHtml(safeText(det.agencia))}</div>
+              </div>
+              <div>
+                <div class="pdf-kv-label">Portaria</div>
+                <div class="pdf-kv-value tabular-nums">${escapeHtml(safeText(det.portaria))}</div>
+              </div>
+              <div>
+                <div class="pdf-kv-label">Conta</div>
+                <div class="pdf-kv-value tabular-nums">${escapeHtml(safeText(det.conta))}</div>
+              </div>
+              <div>
+                <div class="pdf-kv-label">Processo</div>
+                <div class="pdf-kv-value tabular-nums">${escapeHtml(safeText(det.processo))}</div>
+              </div>
+              <div class="pdf-kv-item--full">
+                <div class="pdf-kv-label">Proposta / Subprojeto</div>
+                <div class="pdf-kv-value tabular-nums">${escapeHtml(safeText(det.proposta || det.subprojeto))}</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="pdf-section pdf-block">
+          <div class="pdf-section__head pdf-section__head--tint">
+            <div class="pdf-section__title">04 · Contexto deste Pagamento em ${escapeHtml(compExtenso)}</div>
+          </div>
+          <div class="pdf-section__body">
+            <div class="pdf-ob-context-grid">
+              <div class="pdf-ob-metric-card pdf-ob-metric-card--blue">
+                <div class="pdf-kv-label">Peso no Destino</div>
+                <div class="pdf-ob-metric-card__val tabular-nums">${escapeHtml(formatPercent(pctDestino))}</div>
+                <div style="font-size:8px; color:#525A4C;">do total de ${escapeHtml(safeText(rep.municipio))} no mês</div>
+              </div>
+              <div class="pdf-ob-metric-card">
+                <div class="pdf-kv-label">Peso em Alagoas</div>
+                <div class="pdf-ob-metric-card__val tabular-nums">${escapeHtml(formatPercent(pctAlagoas, { decimals: 2 }))}</div>
+                <div style="font-size:8px; color:#525A4C;">do total estadual no mês</div>
+              </div>
+              <div class="pdf-ob-metric-card pdf-ob-metric-card--pos">
+                <div class="pdf-kv-label">Preservação Líquida</div>
+                <div class="pdf-ob-metric-card__val tabular-nums">${escapeHtml(formatPercent(preservacao))}</div>
+                <div style="font-size:8px; color:#1E5625;">relação líquido / bruto</div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+      ${buildPdfFooter({ emitidoEm, footerTag: meta.footerTag })}
+    </article>
+  `;
+
+  return { html, subtitle: `OB ${obNumero} · ${compExtenso}` };
+}
+
+/* ============================================================================
+ * API Pública: openPdfReportPreview & closePdfReportPreview
+ * ============================================================================ */
+
+/**
+ * Abre a prévia A4 do relatório PDF escolhido e sincroniza #pdf-print-root para impressão.
+ * @param {'resumido' | 'detalhado' | 'comparativo' | 'municipio' | 'ficha-ob'} tipo
+ * @param {object} [context={}]
+ */
+export async function openPdfReportPreview(tipo, context = {}) {
+  if (!TIPOS_RELATORIO_PDF.includes(tipo)) {
+    return;
+  }
+
+  if (activeAbortController) {
+    activeAbortController.abort();
+  }
+  activeAbortController = new AbortController();
+  const { signal } = activeAbortController;
+
+  lastPreviewContext = { tipo, context };
+  abrirRelatorioPdf(tipo, context);
+
+  const meta = MODEL_META[tipo];
+  const backdrop = ensurePreviewModal();
+  const printRoot = ensurePrintRoot();
+
+  backdrop.classList.add('is-open');
+
+  if (!activeEscHandler) {
+    activeEscHandler = (ev) => {
+      if (ev.key === 'Escape') {
+        closePdfReportPreview();
+      }
+    };
+    document.addEventListener('keydown', activeEscHandler);
+  }
+
+  const setProgress = (msg) => {
+    const progressEl = backdrop.querySelector('[data-pdf-loading-msg]');
+    if (progressEl) {
+      progressEl.textContent = msg;
+    }
+  };
+
+  renderModalShell(backdrop, {
+    title: meta.modalTitle,
+    subtitle: 'Preparando visualização A4 com os dados oficiais...',
+    ready: false,
+    bodyHtml: `
+      <div class="neo-card" style="width:100%; max-width:560px; padding:24px; text-align:center;">
+        <div class="neo-skeleton neo-skeleton--title" style="margin:0 auto 12px;"></div>
+        <div data-pdf-loading-msg style="font-weight:700; color:var(--color-navy);">
+          Consultando a base local e montando a folha A4...
+        </div>
+      </div>
+    `,
+  });
+
+  try {
+    let result;
+    if (tipo === 'resumido') {
+      result = await generatePdfResumido(context, signal);
+    } else if (tipo === 'detalhado') {
+      result = await generatePdfDetalhado(context, signal, setProgress);
+    } else if (tipo === 'comparativo') {
+      result = await generatePdfComparativo(context, signal);
+    } else if (tipo === 'municipio') {
+      result = await generatePdfMunicipio(context, signal);
+    } else if (tipo === 'ficha-ob') {
+      result = await generatePdfFichaOb(context, signal);
+    }
+
+    if (signal.aborted) return;
+
+    printRoot.innerHTML = result.html;
+    renderModalShell(backdrop, {
+      title: meta.modalTitle,
+      subtitle: result.subtitle,
+      ready: true,
+      bodyHtml: `<div style="width:100%; display:flex; justify-content:center;">${result.html}</div>`,
+    });
+  } catch (error) {
+    if (isAbortError(error) || signal.aborted) {
+      return;
+    }
+
+    printRoot.innerHTML = '';
+    renderModalShell(backdrop, {
+      title: meta.modalTitle,
+      subtitle: 'Não foi possível preparar a prévia',
+      ready: false,
+      bodyHtml: `
+        <div class="error-banner" style="width:100%; max-width:620px;">
+          <span>${escapeHtml(error?.message || 'Erro ao preparar o relatório A4.')}</span>
+          <button type="button" class="neo-btn neo-btn--sm neo-btn--gold" data-pdf-retry-btn>
+            Tentar novamente
+          </button>
+        </div>
+      `,
+    });
+
+    backdrop.querySelector('[data-pdf-retry-btn]')?.addEventListener('click', () => {
+      if (lastPreviewContext) {
+        openPdfReportPreview(lastPreviewContext.tipo, lastPreviewContext.context);
+      }
+    });
+  }
+}
+
+/**
+ * Fecha a prévia do relatório PDF, limpa #pdf-print-root e restaura o estado.
+ */
+export function closePdfReportPreview() {
+  if (activeAbortController) {
+    activeAbortController.abort();
+    activeAbortController = null;
+  }
+
+  document.body.classList.remove('is-printing-pdf');
+
+  const backdrop = document.getElementById('pdf-preview-modal');
+  if (backdrop) {
+    backdrop.classList.remove('is-open');
+    backdrop.innerHTML = '';
+  }
+
+  const printRoot = document.getElementById('pdf-print-root');
+  if (printRoot) {
+    printRoot.innerHTML = '';
+  }
+
+  if (activeEscHandler) {
+    document.removeEventListener('keydown', activeEscHandler);
+    activeEscHandler = null;
+  }
+
+  fecharRelatorioPdf();
+}

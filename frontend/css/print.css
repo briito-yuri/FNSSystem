@@ -1,0 +1,640 @@
+/* ==========================================================================
+   FNS Repasses (Alagoas) — Relatórios de PDFs · V3 (5 Modelos A4 Oficiais)
+   Cobre:
+     PDF 01 · Resumido (1 pág.)
+     PDF 02 · Detalhado (Multi-pág. com thead repetido e break-inside: avoid)
+     PDF 03 · Comparativo A × B (1 pág.)
+     PDF 04 · Relatório do Município (Raio-X Municipal, 1 pág.)
+     PDF 05 · Ficha do Pagamento / OB (Comprovante de Repasse, 1 pág.)
+   Suporta prévia em tela (.pdf-preview-stage) e impressão A4 (@media print).
+   ========================================================================== */
+
+/* ── Configuração da Página A4 ──────────────────────────────────────────── */
+@page {
+  size: A4 portrait;
+  margin: 10mm 11mm;
+}
+
+/* ── Container Modular de Folha A4 (Prévia em Tela e Impressão) ─────────── */
+.pdf-print-root {
+  display: none;
+}
+
+.pdf-print-root.is-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: 16px;
+  background: var(--color-page-bg);
+}
+
+.pdf-sheet {
+  width: 210mm;
+  max-width: 100%;
+  min-height: 277mm;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 1.38;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Cabeçalho Oficial Comum aos 5 PDFs (Faixa Tricolor AL + Navy + YH) ─── */
+.pdf-header {
+  display: flex;
+  flex-direction: column;
+  background: var(--color-navy);
+  color: var(--color-surface);
+  border-bottom: 2px solid var(--color-ink);
+}
+
+.pdf-header__tricolor {
+  height: 5px;
+  width: 100%;
+  background: linear-gradient(
+    90deg,
+    var(--color-al-red) 0% 33.333%,
+    var(--color-surface) 33.333% 66.666%,
+    var(--color-al-blue) 66.666% 100%
+  );
+}
+
+.pdf-header__inner {
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.pdf-header__brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pdf-header__logo {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+}
+
+.pdf-header__kicker {
+  display: inline-block;
+  padding: 2px 7px;
+  margin-bottom: 4px;
+  border-radius: var(--radius-xs);
+  background: var(--color-gold);
+  color: var(--color-ink);
+  font-family: var(--font-display);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.pdf-header__title {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--color-surface);
+}
+
+.pdf-header__subtitle {
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--color-blue-soft);
+}
+
+.pdf-header__meta {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.pdf-header__meta-line {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  color: var(--color-blue-soft);
+  white-space: nowrap;
+}
+
+.pdf-header__page-pill {
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--color-surface);
+  color: var(--color-navy);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+/* ── Corpo Interno do PDF ───────────────────────────────────────────────── */
+.pdf-body {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+}
+
+.pdf-block {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+/* Caixa de Filtros Ativos / Recorte (PDF 01, PDF 02, PDF 04) */
+.pdf-filters-box {
+  padding: 9px 11px;
+  background: var(--color-bg);
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 9.5px;
+}
+
+.pdf-filters-box__title {
+  font-family: var(--font-display);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-navy);
+}
+
+.pdf-filters-box__coverage {
+  margin-top: 2px;
+  padding: 4px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--color-pos-soft);
+  border: 1px solid var(--color-pos);
+  color: var(--color-pos-text);
+  font-weight: 700;
+  font-size: 9px;
+}
+
+.pdf-filters-box__coverage--gold {
+  background: var(--color-gold-soft);
+  border-color: var(--color-ink);
+  color: var(--color-gold-text);
+}
+
+.pdf-filters-box__coverage--warn {
+  background: var(--color-neg-soft);
+  border-color: var(--color-neg);
+  color: var(--color-neg-text);
+}
+
+/* Linha de 4 KPIs (PDF 01 e PDF 04) */
+.pdf-kpi-row {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr 1fr 0.85fr;
+  gap: 8px;
+}
+
+.pdf-kpi-box {
+  padding: 9px 10px;
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pdf-kpi-box--hero {
+  background: var(--color-navy);
+  color: var(--color-surface);
+}
+
+.pdf-kpi-box__label {
+  font-family: var(--font-display);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.pdf-kpi-box--hero .pdf-kpi-box__label {
+  color: var(--color-gold-bright);
+}
+
+.pdf-kpi-box__value {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-kpi-box--hero .pdf-kpi-box__value {
+  font-size: 16px;
+}
+
+.pdf-kpi-box__meta {
+  font-size: 8.5px;
+  color: var(--color-text-muted);
+}
+
+.pdf-kpi-box--hero .pdf-kpi-box__meta {
+  color: var(--color-blue-soft);
+}
+
+/* Seções Numeradas (01, 02, 03, 04) */
+.pdf-section {
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--color-surface);
+}
+
+.pdf-section__head {
+  padding: 6px 10px;
+  background: var(--color-navy);
+  color: var(--color-surface);
+  border-bottom: 1.5px solid var(--color-ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pdf-section__head--tint {
+  background: var(--color-tint);
+  color: var(--color-navy);
+}
+
+.pdf-section__title {
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.pdf-section__body {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Nota Territorial AL ≠ Maceió */
+.pdf-note-box {
+  padding: 6px 9px;
+  background: var(--color-gold-soft);
+  border: 1px solid var(--color-ink);
+  border-radius: var(--radius-xs);
+  font-size: 9px;
+  color: var(--color-ink);
+}
+
+/* Grids Internos de 2 Colunas (PDF 01 e PDF 04) */
+.pdf-two-col {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.pdf-two-col--equal {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Tabelas A4 (PDF 01, PDF 02 Multi-página, PDF 03 Comparativo) */
+.pdf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-table thead {
+  display: table-header-group;
+}
+
+.pdf-table thead th {
+  padding: 6px 8px;
+  background: var(--color-navy);
+  color: var(--color-surface);
+  font-family: var(--font-display);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: left;
+  border-bottom: 1.5px solid var(--color-ink);
+}
+
+.pdf-table thead th.text-right {
+  text-align: right;
+}
+
+.pdf-table tbody tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.pdf-table tbody td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--color-tint-2);
+  vertical-align: top;
+}
+
+.pdf-table tbody tr:nth-child(even) {
+  background: var(--color-tint);
+}
+
+.pdf-table tbody tr.pdf-row--state {
+  background: var(--color-gold-soft);
+  font-weight: 700;
+}
+
+/* Totais do PDF 02 Detalhado */
+.pdf-totals-box {
+  padding: 9px 12px;
+  background: var(--color-blue-pale);
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pdf-totals-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 10px;
+}
+
+.pdf-totals-row--grand {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--color-navy);
+  padding-top: 4px;
+  border-top: 1px solid var(--color-tint-2);
+}
+
+/* PDF 03 · Comparativo A × B — 3 Cards Superiores */
+.pdf-compare-top {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr 1fr;
+  gap: 10px;
+}
+
+.pdf-compare-card {
+  padding: 10px 11px;
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pdf-compare-card--a { background: var(--color-blue-pale); }
+.pdf-compare-card--b { background: var(--color-gold-soft); }
+.pdf-compare-card--diff-neg {
+  background: var(--color-neg-soft);
+  border-color: var(--color-neg);
+  color: var(--color-neg-text);
+}
+.pdf-compare-card--diff-pos {
+  background: var(--color-pos-soft);
+  border-color: var(--color-pos);
+  color: var(--color-pos-text);
+}
+
+/* PDF 05 · Ficha do Pagamento / OB (Comprovante de Repasse) */
+.pdf-ob-hero {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 10px;
+  padding: 12px;
+  background: var(--color-surface);
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+  align-items: center;
+}
+
+.pdf-ob-hero__code {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--color-navy);
+  line-height: 1.15;
+}
+
+.pdf-ob-hero__amount-box {
+  padding: 10px 12px;
+  background: var(--color-gold);
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pdf-ob-hero__amount-val {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--color-ink);
+}
+
+.pdf-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+}
+
+.pdf-kv-item--full {
+  grid-column: 1 / -1;
+}
+
+.pdf-kv-label {
+  font-family: var(--font-display);
+  font-size: 7.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.pdf-kv-value {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.pdf-ob-context-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pdf-ob-metric-card {
+  padding: 9px 10px;
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+}
+
+.pdf-ob-metric-card--blue { background: var(--color-blue-pale); }
+.pdf-ob-metric-card--pos { background: var(--color-pos-soft); border-color: var(--color-pos); }
+
+.pdf-ob-metric-card__val {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+/* Síntese Executiva & Bullets (PDF 01, PDF 03, PDF 04) */
+.pdf-summary-box {
+  padding: 10px 12px;
+  background: var(--color-bg);
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pdf-bullet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 14px;
+  list-style: disc;
+  font-size: 9.5px;
+}
+
+.pdf-source-caption {
+  margin-top: 3px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--color-tint-2);
+  font-size: 8.5px;
+  color: var(--color-text-muted);
+}
+
+/* Rodapé Discreto Comum aos 5 PDFs */
+.pdf-footer {
+  margin-top: auto;
+  padding: 9px 16px;
+  background: var(--color-tint);
+  border-top: 1.5px solid var(--color-ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 8.5px;
+  color: var(--color-text-muted);
+}
+
+.pdf-footer__left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pdf-footer__logo {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.pdf-footer__author {
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 800;
+  color: var(--color-ink);
+}
+
+/* ── Regras Oficiais de Impressão (@media print) ────────────────────────── */
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: var(--color-ink) !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  /* Oculta toda a interface interativa do app quando um relatório PDF é impresso */
+  .no-print,
+  .app-header,
+  .folder-tabs,
+  .mobile-bottom-nav,
+  .app-footer,
+  .neo-modal-backdrop,
+  .toast-container {
+    display: none !important;
+  }
+
+  /* Quando o modo relatório dedicado está ativo, mostra somente .pdf-print-root */
+  body.is-printing-pdf .app-page {
+    display: none !important;
+  }
+
+  body.is-printing-pdf .pdf-print-root {
+    display: block !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .pdf-sheet {
+    width: 100% !important;
+    min-height: auto !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .pdf-sheet:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .neo-card,
+  .panel-card,
+  .kpi-card {
+    box-shadow: none !important;
+    border-width: 1.5px !important;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tr,
+  .pdf-block,
+  .pdf-section,
+  .pdf-kpi-row,
+  .pdf-summary-box {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
