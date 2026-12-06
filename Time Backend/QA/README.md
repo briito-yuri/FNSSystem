@@ -105,6 +105,8 @@ A recarga seletiva de 33 competências Fundo a Fundo foi concluída na cópia e 
 
 Na entrega seguinte (`8701b5a`), `./mvnw -B -ntp clean verify` passou com 24 testes, incluindo a conferência de navegação dos grupos do resumo para `/api/repasses` com Alagoas, Fundo Estadual (`AL`) e município específico (`2700102`). A nova validação no Chromium com o JAR e uma cópia íntegra da base padrão confirmou a seleção por indicador e por grupo em `dez/2003–jan/2004` (Alagoas, 1.002 lançamentos, paginação de grupo, detalhe por teclado e PDF), `jan–fev/2004` (Fundo Estadual `AL`, 75 lançamentos), `jul/2025` (Maceió `2704302` com filtros combinados de modalidades, blocos e tipos de repasse, 67 lançamentos) e `dez/2004` (Outros Pagamentos com zero lançamentos).
 
+No fechamento do back-end (`f1355fb`), `./mvnw -B -ntp clean verify` passou com **26 testes**, zero falhas, erros ou ignorados, cobrindo `GET /api/repasses/{id}`, `busca`, `ordenarPor`/`direcao`, `GET /api/resumo/municipios`, `GET /api/repasses/exportar.csv` (BOM UTF-8 e proteção contra fórmulas), `GET /api/comparacao`, `GET /api/fontes` e CORS local (`--origem-permitida`). Todos os endpoints também foram validados no JAR sobre uma cópia íntegra da base padrão (452.922 lançamentos em 552 competências). [Contrato da API para o Front-End](../../CONTRATO-API-FRONTEND.md)
+
 ## Validação alternativa mensal CGU
 
 O teste de integração cria um ZIP em formato oficial, importa apenas linhas de Alagoas vinculadas à UG do FNS `257001`, confere R$ em centavos, rejeita linha de outra UF/UG, reimporta sem duplicar e consulta a rota HTTP local. A série continua isolada em relação a `repasse` e `repasse_anual`.

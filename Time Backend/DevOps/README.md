@@ -15,7 +15,7 @@ Execute de dentro da pasta `Projeto FNS Repasses`.
 java -jar target/fns-repasses.jar servir
 ```
 
-O aplicativo cria o banco SQLite em `dados/fns-repasses.sqlite` e atende em `http://127.0.0.1:8765` por padrão. `--banco` seleciona outro arquivo, `--porta` escolhe outra porta local e `--intervalo-minutos 0` desativa o agendamento. [Guia de execução e API](../../Projeto%20FNS%20Repasses/README.md)
+O aplicativo cria o banco SQLite em `dados/fns-repasses.sqlite` e atende em `http://127.0.0.1:8765` por padrão. `--banco` seleciona outro arquivo, `--porta` escolhe outra porta local, `--intervalo-minutos 0` desativa o agendamento e `--origem-permitida http://localhost:5173` libera CORS para um front-end local separado. [Guia de execução e API](../../Projeto%20FNS%20Repasses/README.md) · [Contrato da API para o Front-End](../../CONTRATO-API-FRONTEND.md)
 
 ## Conferência com uma cópia do SQLite
 

@@ -2,7 +2,7 @@
 
 O FNS Repasses permite consultar, em um painel local, os pagamentos registrados pelo Fundo Nacional de Saúde para os 102 municípios de Alagoas e o Fundo Estadual de Saúde. O painel consulta os dados já armazenados sem internet. A atualização depende da conexão com o FNS.
 
-**Posição de 5 de dezembro de 2026.** O painel tem navegação direta dos indicadores e dos grupos de evolução para a lista de pagamentos, detalhe por lançamento e relatórios resumido e detalhado, com indicação de cobertura nas duas prévias. A revisão de Fundo a Fundo explicou o agrupamento feito pelo FNS, corrigiu a coleta e aplicou 33 competências reconferidas ao banco local. A base mensal cobre janeiro de 2004 a dezembro de 2026 nas duas modalidades. [Continuidade do projeto](Time%20Backend/Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega) · [Passagem para a próxima sessão](Time%20Backend/Passagem%20do%20Projeto.md)
+**Posição de 5 de dezembro de 2026.** **Back-end concluído e pronto para integração com o front-end.** A API local entrega consultas mensais paginadas com `id`, detalhe por ID, busca textual e ordenação, indicadores totais, evolução por mês/bloco/tipo, ranking por município, cobertura de recorte, comparação entre períodos ou municípios, exportação CSV, inventário de fontes (incluindo cobertura parcial da CGU e agregados anuais) e CORS configurável para desenvolvimento local (`--origem-permitida`). A base mensal cobre janeiro de 2004 a dezembro de 2026 nas duas modalidades (452.922 lançamentos em 552 competências). [Contrato da API para o Front-End](CONTRATO-API-FRONTEND.md) · [Continuidade do projeto](Time%20Backend/Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega) · [Passagem para a próxima sessão](Time%20Backend/Passagem%20do%20Projeto.md)
 
 ## O que está disponível
 
@@ -10,11 +10,13 @@ O FNS Repasses permite consultar, em um painel local, os pagamentos registrados 
 | --- | --- | --- |
 | Pesquisa | Disponível | Consultar todos de Alagoas, um município ou o Fundo Estadual. Combinar período, modalidade, bloco e tipo de repasse. |
 | Indicadores e evolução mensal | Disponível | Conferir quantidade de pagamentos, valor bruto, descontos e valor líquido do recorte, com evolução por mês e classificação. Selecionar um indicador ou grupo abre diretamente os lançamentos correspondentes preservando os filtros ativos. |
-| Lista de pagamentos | Disponível | Navegar pelas páginas e consultar a ordem bancária quando informada pelo FNS. |
-| Abertura de um pagamento | Disponível | Abrir os campos de um lançamento na lista, como beneficiário, ordem bancária, ação e competência, conforme os dados disponíveis. |
-| Cobertura por recorte | Disponível | Identificar competências gravadas e ausentes por modalidade no painel e no relatório. Um mês gravado com zero pagamentos consta como coberto. |
-| Relatórios resumido e detalhado | Disponível | Escolher entre evolução e totais do recorte ou a relação completa de pagamentos. Imprimir ou salvar em PDF com filtros, fontes, data e cobertura. |
-| Atualização manual e automática | Disponível | Atualizar um período e acompanhar o andamento. O agendamento revisita os três meses mais recentes e preenche lacunas na faixa padrão desde janeiro de 2020, enquanto o serviço estiver em execução. |
+| Lista de pagamentos, busca e ordenação | Disponível | Paginar lançamentos com `id` estável, buscar texto (`busca`) e ordenar (`ordenarPor`, `direcao`), além de consultar um lançamento específico por `GET /api/repasses/{id}`. |
+| Ranking por município | Disponível | Agrupar totais por município e Fundo Estadual (`GET /api/resumo/municipios`) para rankings e mapas de Alagoas em uma única chamada. |
+| Cobertura e inventário de fontes | Disponível | Identificar competências gravadas e ausentes por modalidade (`GET /api/cobertura/recorte`) e listar todas as fontes carregadas, incluindo aviso de cobertura parcial da CGU (`GET /api/fontes`). |
+| Comparação entre períodos ou municípios | Disponível | Comparar lado A e lado B (`GET /api/comparacao`) com totais, cobertura, resumo, diferença absoluta e variação percentual do valor líquido. |
+| Exportação CSV | Disponível | Baixar os lançamentos filtrados em CSV UTF-8 com BOM (`GET /api/repasses/exportar.csv`), com proteção contra fórmulas de planilha. |
+| Integração com front-end separado | Disponível | Liberar CORS local via `--origem-permitida` (loopback `localhost`/`127.0.0.1` + preflight `OPTIONS`) ou usar proxy. [Contrato da API](CONTRATO-API-FRONTEND.md) |
+| Atualização manual e automática | Disponível | Atualizar um período (`POST /api/atualizacoes`) e acompanhar o andamento (`GET /api/atualizacoes`). O agendamento revisita os três meses mais recentes e preenche lacunas na faixa padrão desde janeiro de 2020, enquanto o serviço estiver em execução. |
 
 ## Cobertura da base de referência
 
@@ -93,22 +95,23 @@ curl 'http://127.0.0.1:8765/api/totais?de=2004-01&ate=2004-01&tipoConsulta=2'
 
 | Verificação | Resultado |
 | --- | --- |
-| Build completo desta rodada | 24 testes aprovados, zero falhas, erros ou testes ignorados. |
-| API em execução sobre uma cópia da base | Cobertura com lacuna, mês com zero, totais, agrupamento, páginas e navegação por grupo conferidos. |
-| Painel no Chromium com o JAR | Navegação de indicadores e grupos de evolução validada em Alagoas (`dez/2003–jan/2004`, 1.002 lançamentos), Fundo Estadual (`AL`, `jan–fev/2004`, 75 lançamentos) e Maceió com filtros combinados (`jul/2025`, 67 lançamentos), além de paginação, detalhe por teclado, resumo, relatório detalhado e PDF. |
+| Build completo desta rodada (`f1355fb`) | 26 testes aprovados, zero falhas, erros ou testes ignorados. |
+| API em execução sobre uma cópia íntegra da base padrão | Todos os endpoints validados: `/api/fontes` (552 competências, 452.922 repasses, 2 anuais, 28 CGU), `/api/resumo/municipios` (103 entidades em jul/2025 FAF = R$ 417.938.695,18), `/api/repasses/{id}`, `busca`, `ordenarPor`/`direcao`, `/api/repasses/exportar.csv` (UTF-8 BOM), `/api/comparacao` (períodos e municípios) e CORS local (`--origem-permitida` + bloqueio `403` para origem externa). |
 
 O trabalho usa a branch `feat/backend-fns`. Dados locais, arquivos baixados, caches e artefatos do build ficam fora do Git. [Histórico no GitHub](https://github.com/briito-yuri/FNSSystem/tree/feat/backend-fns)
 
-## Pendências e limites desta etapa
+## Próxima etapa: Front-End
 
-| Item | Ação |
+O back-end está completo para esta entrega. O desenvolvimento do front-end será conduzido em agenda própria a partir do [Contrato da API para o Front-End](CONTRATO-API-FRONTEND.md), que documenta rotas, filtros, regras de domínio, exemplos reais e tipos TypeScript.
+
+| Item | Situação |
 | --- | --- |
-| Cobertura parcial da CGU | Informar os períodos disponíveis quando a fonte for citada ou consultada. |
-| Exportação CSV | Etapa posterior. |
-| Comparação entre períodos ou municípios | Etapa posterior. |
+| Cobertura parcial da CGU | Exposta pela API em `GET /api/fontes` com aviso explícito (`jan/2020–mar/2022` e `jul/2025`); o front-end deve exibir o aviso se mostrar a fonte. |
+| Design e aplicação front-end dedicada | Próxima frente de trabalho, consumindo a API local via proxy ou `--origem-permitida`. |
 
 ## Referências de implementação
 
+- O contrato completo da API (rotas, parâmetros, exemplos reais e tipos TypeScript) está pronto para o time de front-end. [Contrato da API para o Front-End](CONTRATO-API-FRONTEND.md)
 - As decisões de arquitetura, os registros de entrega e os testes anteriores estão na documentação da equipe. [Levantamento técnico](Time%20Backend/Levantamento%20T%C3%A9cnico.md) · [Registro de QA](Time%20Backend/QA/README.md) · [Continuidade](Time%20Backend/Continuidade%20do%20Projeto.md)
 - Sessões que retomarem o projeto podem registrar decisões, evidências e perguntas no mesmo arquivo de passagem. [Instruções de retomada e troca entre sessões](Time%20Backend/Passagem%20do%20Projeto.md)
 - O painel e a API local concentram os fluxos de consulta e relatório. [Painel](Projeto%20FNS%20Repasses/src/main/resources/web/index.html) · [API local](Projeto%20FNS%20Repasses/src/main/java/br/gov/fnsrepasses/ServidorLocal.java) · [Testes de integração](Projeto%20FNS%20Repasses/src/test/java/br/gov/fnsrepasses/BackendIntegracaoTest.java)

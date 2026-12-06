@@ -48,15 +48,22 @@ As 33 competências Fundo a Fundo reprocessadas nesta revisão já foram aplicad
 | Método e rota | Resultado |
 | --- | --- |
 | `GET /api/saude` | Estado do serviço |
+| `GET /api/fontes` | Inventário de todas as fontes carregadas (FNS mensal, FNS anual e CGU mensal com aviso de cobertura parcial) |
 | `GET /api/opcoes` | Cadastro dos municípios do IBGE, opção do Fundo Estadual e classificações presentes na base |
-| `GET /api/repasses` | Pagamentos paginados |
+| `GET /api/repasses` | Pagamentos paginados com `id` estável, `busca` textual e ordenação (`ordenarPor`, `direcao`) |
+| `GET /api/repasses/{id}` | Detalhe completo de um pagamento específico pelo `id` |
+| `GET /api/repasses/exportar.csv` | Exportação em CSV UTF-8 com BOM dos lançamentos filtrados |
 | `GET /api/resumo` | Séries agrupadas por mês, modalidade, bloco e tipo de repasse |
+| `GET /api/resumo/municipios` | Totais agrupados por município e Fundo Estadual (ranking/mapa de Alagoas) |
 | `GET /api/totais` | Quantidade, valor bruto, descontos e valor líquido dos filtros selecionados |
+| `GET /api/comparacao` | Comparação lado a lado entre dois períodos ou dois municípios (totais, cobertura, resumo e variação) |
 | `GET /api/cobertura` | Mês, modalidade, quantidade, fonte e data de atualização |
 | `GET /api/cobertura/recorte` | Período efetivo e competências ausentes ou cobertas nas modalidades selecionadas |
 | `GET /api/repasses-anuais?ano=2020` | Linhas do agregado anual oficial, opcionalmente filtradas por `municipio` ou `bloco` |
 | `GET /api/transferencias-cgu?mes=2025-07` | Linhas mensais da CGU para a UG do FNS em AL, com paginação, soma no recorte e fonte/hash |
 | `GET /api/atualizacoes` | Progresso ou resultado da atualização da sessão atual |
+
+Para especificações completas, exemplos reais e tipos TypeScript voltados ao front-end, consulte o [Contrato da API para o Front-End](../CONTRATO-API-FRONTEND.md). Para desenvolvimento com front-end separado, use `servir --origem-permitida http://localhost:5173`.
 
 Repasses, resumo, totais e opções aceitam `de`, `ate`, `ano`, `mes` de 1 a 12, `municipio`, `tipoConsulta`, `bloco` e `tipoRepasse`. Repita `tipoConsulta`, `bloco` ou `tipoRepasse` para incluir vários valores na mesma consulta. Use o código IBGE ou o nome completo para `municipio`, e `municipio=AL` para o Fundo Estadual. Repasses aceitam `limite` de 1 a 500 e `deslocamento` a partir de zero.
 
@@ -107,4 +114,4 @@ mkdir -p target/tmp
 ./mvnw -B -ntp -Djava.io.tmpdir=target/tmp test
 ```
 
-A suíte atual tem 24 testes. `./mvnw -B -ntp clean verify` passou com as regressões da coleta, da API de cobertura e da navegação por grupos do resumo. Os fluxos de navegação de indicadores/grupos, detalhe, relatório e impressão também foram verificados no Chromium com o JAR e uma cópia da base. [Evidências de validação](../Time%20Backend/Continuidade%20do%20Projeto.md#detalhes-de-pagamento-e-relat%C3%B3rios)
+A suíte atual tem 26 testes. `./mvnw -B -ntp clean verify` passou cobrindo coleta, reconciliação, cobertura, busca, ordenação, detalhe por ID, ranking por município, exportação CSV, comparação, inventário de fontes e CORS local. [Contrato da API para o Front-End](../CONTRATO-API-FRONTEND.md) · [Evidências de validação](../Time%20Backend/Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega)
