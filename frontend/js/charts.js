@@ -829,7 +829,6 @@ export function renderEvolucaoMensalChart(
           <span class="chart-legend__item"><span class="chart-legend__dot chart-legend__dot--navy"></span>Pico</span>
           <span class="chart-legend__item"><span class="chart-legend__dot chart-legend__dot--blue-bar"></span>Demais meses</span>
         </div>
-        <span class="chart-clickable-hint">Clique no mês → abre card</span>
       </div>
       <svg class="chart-svg" viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="Evolução mensal dos repasses líquidos em reais">
         ${gridLines}
@@ -1150,8 +1149,8 @@ export function renderMunicipioStackedChart(
   const meanLineMarkup = `
     <g pointer-events="none">
       <line class="chart-mean-line" x1="${padL}" y1="${meanY.toFixed(1)}" x2="${svgW - padR}" y2="${meanY.toFixed(1)}" style="stroke:#C82333;"></line>
-      <rect x="${svgW - padR - 134}" y="${Math.max(4, meanY - 21).toFixed(1)}" width="134" height="17" rx="4" fill="#FCE4E4" stroke="#C82333" stroke-width="1.2"></rect>
-      <text x="${svgW - padR - 67}" y="${Math.max(16, meanY - 9.5).toFixed(1)}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="9" font-weight="700" fill="#9B1C26">
+      <rect x="${padL + 6}" y="${Math.max(4, meanY - 22).toFixed(1)}" width="138" height="17" rx="4" fill="#FDE6A8" stroke="#22281E" stroke-width="1.2"></rect>
+      <text x="${padL + 75}" y="${Math.max(16, meanY - 10.5).toFixed(1)}" text-anchor="middle" font-family="Liberation Mono, monospace" font-size="9" font-weight="700" fill="#22281E">
         Média: ${escapeHtml(formatCurrencyCompact(mediaCentavos))}
       </text>
     </g>
@@ -1165,7 +1164,6 @@ export function renderMunicipioStackedChart(
           <span class="chart-legend__item"><span class="chart-legend__dot chart-legend__dot--gold"></span>Outros Pagamentos</span>
           <span class="chart-legend__item"><span class="chart-legend__dot chart-legend__dot--red"></span>Média mensal (${escapeHtml(formatCurrencyCompact(mediaCentavos))})</span>
         </div>
-        <span class="chart-clickable-hint">Clique no mês → card</span>
       </div>
       <svg class="chart-svg" viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="Evolução mensal empilhada por modalidade com linha de média mensal">
         ${gridLines}

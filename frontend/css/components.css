@@ -911,12 +911,16 @@
 }
 
 .muni-bench-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(90px, 128px) minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
+}
+
+.muni-bench-row > :last-child {
+  white-space: nowrap;
 }
 
 /* ── 6. Controles de Filtro, Inputs, Pills & Chips ──────────────────────── */
@@ -1024,7 +1028,7 @@
 
 .search-input-wrap {
   position: relative;
-  flex: 1 1 260px;
+  width: 100%;
   min-width: 0;
 }
 
@@ -1058,10 +1062,12 @@
 }
 
 .filter-summary-bar {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  width: 100%;
+  gap: 6px 12px;
   padding: 7px 12px;
   background: var(--color-navy);
   color: var(--color-surface);
@@ -1071,7 +1077,8 @@
   font-size: var(--text-caption);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.4;
 }
 
 /* Chips Removíveis de Filtros Ativos */
@@ -1208,6 +1215,8 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  width: 100%;
+  text-align: left;
   padding: 12px;
   background: var(--color-surface);
   border: var(--border-card);
@@ -1821,14 +1830,17 @@
 }
 
 .neo-modal__close {
-  width: 34px;
+  min-width: 34px;
   height: 34px;
+  padding: 0 10px;
+  gap: 4px;
+  white-space: nowrap;
   border-radius: var(--radius-md);
   border: var(--border-control);
   background: var(--color-surface);
   color: var(--color-ink);
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
   display: inline-flex;
   align-items: center;
@@ -2048,6 +2060,9 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  max-height: 158px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .adv-toggle-chip {
@@ -2210,6 +2225,16 @@
 @media (max-width: 768px) {
   .kpi-card {
     padding: 12px;
+  }
+
+  .kpi-card__value {
+    font-size: clamp(13px, 3.85vw, 17px);
+    word-break: normal;
+    overflow-wrap: break-word;
+  }
+
+  .kpi-card--hero .kpi-card__value {
+    font-size: clamp(20px, 6.2vw, 26px);
   }
 
   .panel-card__header {

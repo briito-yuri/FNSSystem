@@ -628,24 +628,6 @@ export async function renderMunicipioView(container, ctx) {
             </div>
             <div class="panel-card__body">
               <div id="mun-divergent-chart" class="chart-container"></div>
-              ${
-                variacaoMensal.length > 0
-                  ? `
-                <div class="diverging-summary-pills" style="margin-top:10px;">
-                  ${
-                    maiorAlta && maiorAlta.variacaoPct > 0
-                      ? `<span class="delta-pill delta-pill--pos tabular-nums">▲ Maior alta: ${escapeHtml(maiorAlta.label)} ${escapeHtml(formatPercent(maiorAlta.variacaoPct, { signed: true }))}</span>`
-                      : ''
-                  }
-                  ${
-                    maiorQueda && maiorQueda.variacaoPct < 0
-                      ? `<span class="delta-pill delta-pill--neg tabular-nums">▼ Maior queda: ${escapeHtml(maiorQueda.label)} ${escapeHtml(formatPercent(maiorQueda.variacaoPct, { signed: true }))}</span>`
-                      : ''
-                  }
-                </div>
-              `
-                  : ''
-              }
             </div>
           </article>
 

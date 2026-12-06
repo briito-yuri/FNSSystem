@@ -192,28 +192,7 @@ export async function renderFontesPdfView(container, ctx) {
             </div>
           </div>
           <div class="panel-card__body">
-            <div class="coverage-legend" style="margin-bottom:10px;">
-              <span><span class="cov-dot cov-dot--covered"></span>Coberto (com pag.)</span>
-              <span><span class="cov-dot cov-dot--zero"></span>Consultado · 0 pag. (sem lacuna)</span>
-              <span><span class="cov-dot cov-dot--missing"></span>Ausente (fora dos totais)</span>
-            </div>
-
             <div id="fontes-coverage-matrix"></div>
-
-            <div class="coverage-summary-cards" style="margin-top:12px;">
-              <div class="cov-mini-box cov-mini-box--pos tabular-nums">
-                <strong>✓ ${escapeHtml(formatInteger(totalComPag))}</strong>
-                <span>Meses com pagamentos</span>
-              </div>
-              <div class="cov-mini-box cov-mini-box--zero tabular-nums">
-                <strong>0 · ${escapeHtml(formatInteger(totalZero))}</strong>
-                <span>Consultados sem pagamento</span>
-              </div>
-              <div class="cov-mini-box ${faltRecorte.length > 0 ? 'cov-mini-box--neg' : 'cov-mini-box--pos'} tabular-nums">
-                <strong>${faltRecorte.length > 0 ? `✕ ${faltRecorte.length}` : '✓ 0'}</strong>
-                <span>Ausentes no recorte ativo</span>
-              </div>
-            </div>
           </div>
         </article>
 

@@ -418,12 +418,7 @@ export async function renderVisaoGeralView(container, ctx) {
                 </p>
               </div>
               <div class="panel-card__header-right">
-                <div class="al-map-legend" aria-label="Legenda das faixas de repasse">
-                  <span class="al-map-legend__item"><span class="al-map-swatch al-map-swatch--q1"></span>&lt;2mi</span>
-                  <span class="al-map-legend__item"><span class="al-map-swatch al-map-swatch--q2"></span>2–6mi</span>
-                  <span class="al-map-legend__item"><span class="al-map-swatch al-map-swatch--q3"></span>6–20mi</span>
-                  <span class="al-map-legend__item"><span class="al-map-swatch al-map-swatch--q4"></span>&gt;20mi</span>
-                </div>
+                <span class="neo-badge neo-badge--blue-soft">102 MUN. · AL ISOLADO</span>
               </div>
             </div>
             <div class="panel-card__body">
@@ -544,23 +539,6 @@ export async function renderVisaoGeralView(container, ctx) {
             </div>
             <div class="panel-card__body">
               <div id="vg-blocos-chart"></div>
-              ${
-                blocoSemInfo
-                  ? `
-                <div class="sem-bloco-callout" style="margin-top:12px;">
-                  <span class="neo-badge neo-badge--gold">CÓD. 0</span>
-                  <div>
-                    <div class="sem-bloco-callout__title">Sem bloco informado pelo FNS</div>
-                    <div class="tabular-nums" style="font-size:12px;">
-                      ${escapeHtml(formatInteger(blocoSemInfo.quantidade))} lançamentos ·
-                      <strong>${escapeHtml(formatCurrencyFromCentavos(blocoSemInfo.liquidoCentavos))}</strong>
-                      (${escapeHtml(formatPercent(blocoSemInfo.percentual, { decimals: 2 }))})
-                    </div>
-                  </div>
-                </div>
-              `
-                  : ''
-              }
             </div>
             <div class="panel-card__footer">
               <span>Fonte: FNS — Consulta Detalhada${ultimaAtualizacao ? ` · Atualizado em ${escapeHtml(formatDataBr(ultimaAtualizacao))}` : ''}</span>

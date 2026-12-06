@@ -1428,6 +1428,7 @@ export async function openPdfReportPreview(tipo, context = {}) {
   const printRoot = ensurePrintRoot();
 
   backdrop.classList.add('is-open');
+  backdrop.setAttribute('aria-hidden', 'false');
 
   if (!activeEscHandler) {
     activeEscHandler = (ev) => {
@@ -1524,6 +1525,7 @@ export function closePdfReportPreview() {
   const backdrop = document.getElementById('pdf-preview-modal');
   if (backdrop) {
     backdrop.classList.remove('is-open');
+    backdrop.setAttribute('aria-hidden', 'true');
     backdrop.innerHTML = '';
   }
 

@@ -432,18 +432,6 @@ export async function renderComparativoView(container, ctx) {
           </div>
           <div class="panel-card__body">
             <div id="comp-div-vertical" class="chart-container"></div>
-            <div class="diverging-summary-pills" style="margin-top:10px;">
-              ${
-                maiorAlta && maiorAlta.deltaCentavos > 0
-                  ? `<span class="delta-pill delta-pill--pos tabular-nums">▲ Maior alta: ${escapeHtml(maiorAlta.label)} ${escapeHtml(formatCurrencyCompact(maiorAlta.deltaCentavos, { signed: true }))}</span>`
-                  : ''
-              }
-              ${
-                maiorQueda && maiorQueda.deltaCentavos < 0
-                  ? `<span class="delta-pill delta-pill--neg tabular-nums">▼ Maior queda: ${escapeHtml(maiorQueda.label)} ${escapeHtml(formatCurrencyCompact(maiorQueda.deltaCentavos, { signed: true }))}</span>`
-                  : ''
-              }
-            </div>
           </div>
         </article>
 
