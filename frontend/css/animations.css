@@ -258,7 +258,7 @@
 .al-map-muni:hover {
   fill: var(--color-gold) !important;
   stroke: var(--color-ink);
-  stroke-width: 2.5;
+  stroke-width: 1.9;
   opacity: 1 !important;
 }
 

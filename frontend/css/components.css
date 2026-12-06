@@ -269,7 +269,7 @@
 
 .al-map-muni {
   stroke: var(--color-ink);
-  stroke-width: 1.1;
+  stroke-width: 0.78;
   stroke-linejoin: round;
   cursor: pointer;
   transition: fill var(--transition-fast), stroke-width var(--transition-fast), opacity var(--transition-fast);
@@ -280,12 +280,12 @@
 .al-map-muni--q2 { fill: var(--color-map-q2); }
 .al-map-muni--q3 { fill: var(--color-map-q3); }
 .al-map-muni--q4 { fill: var(--color-map-q4); }
-.al-map-muni--capital { fill: var(--color-map-capital); stroke-width: 1.8; }
+.al-map-muni--capital { fill: var(--color-map-capital); stroke-width: 1.5; }
 
 .al-map-muni.is-selected {
   fill: var(--color-gold);
   stroke: var(--color-ink);
-  stroke-width: 2.5;
+  stroke-width: 1.9;
 }
 
 /* Tooltip flutuante do Mapa */

@@ -368,11 +368,11 @@ export function initAlagoasFlagCanvas(canvasEl) {
 }
 
 /* ============================================================================
- * 2. Mapa Coroplético de Alagoas (21 Regiões + Inset Fundo Estadual AL)
+ * 2. Mapa Coroplético Oficial de Alagoas (102 Municípios IBGE + Inset AL)
  * ============================================================================ */
 
-function computeChoroplethBuckets(regionValuesCentavos) {
-  const nonZero = regionValuesCentavos.filter((v) => v > 0).sort((a, b) => a - b);
+function computeChoroplethBuckets(muniValuesCentavos) {
+  const nonZero = muniValuesCentavos.filter((v) => v > 0).sort((a, b) => a - b);
   if (nonZero.length === 0) {
     return {
       thresholds: [200_000_000, 600_000_000, 2_000_000_000],
@@ -381,17 +381,6 @@ function computeChoroplethBuckets(regionValuesCentavos) {
   }
 
   const maxVal = nonZero[nonZero.length - 1];
-  const minVal = nonZero[0];
-
-  // Se o recorte estiver na escala mensal típica de Alagoas, preserva as faixas oficiais V7.1.6
-  if (maxVal >= 1_500_000_000 && maxVal <= 25_000_000_000 && minVal < 2_000_000_000) {
-    return {
-      thresholds: [200_000_000, 600_000_000, 2_000_000_000],
-      labels: ['<2mi', '2–6mi', '6–20mi', '>20mi'],
-    };
-  }
-
-  // Caso contrário (ex.: 1 ano inteiro ou filtro muito específico), usa quartis reais com legenda clara
   const quantile = (q) => {
     const idx = Math.min(nonZero.length - 1, Math.floor(q * (nonZero.length - 1)));
     return nonZero[idx];
@@ -427,8 +416,8 @@ function getBucketClass(centavos, thresholds) {
 }
 
 /**
- * Renderiza o Mapa Coroplético interativo dos 102 municípios em 21 regiões +
- * Inset Card dourado isolado do Fundo Estadual de Saúde (AL ≠ Maceió 2704302).
+ * Renderiza o Mapa Coroplético interativo com TODOS os 102 municípios oficiais de Alagoas (IBGE)
+ * + Inset Card dourado isolado do Fundo Estadual de Saúde (AL ≠ Maceió 2704302).
  */
 export function renderAlagoasChoroplethMap(
   container,
@@ -442,16 +431,15 @@ export function renderAlagoasChoroplethMap(
 ) {
   if (!container) return;
 
-  // 1. Agrega os 102 municípios por região, excluindo rigorosamente AL
-  const regionAgg = new Map();
-  for (const reg of ALAGOAS_MAP_REGIONS) {
-    regionAgg.set(reg.id, {
-      regiao: reg,
+  // 1. Mapeia 1:1 cada um dos 102 municípios oficiais de Alagoas, excluindo rigorosamente AL
+  const muniAgg = new Map();
+  for (const mun of ALAGOAS_MAP_REGIONS) {
+    muniAgg.set(mun.codigoIbge, {
+      mun,
       liquidoCentavos: 0,
       brutoCentavos: 0,
       descontoCentavos: 0,
       quantidade: 0,
-      municipios: [],
     });
   }
 
@@ -468,10 +456,10 @@ export function renderAlagoasChoroplethMap(
       continue; // REGRA INVIOLÁVEL: AL nunca entra em nenhum polígono municipal
     }
 
-    const reg = getRegiaoPorMunicipio(cod || item.municipio);
-    if (!reg) continue;
+    const mun = getRegiaoPorMunicipio(cod || item.municipio);
+    if (!mun) continue;
 
-    const bucket = regionAgg.get(reg.id);
+    const bucket = muniAgg.get(mun.codigoIbge);
     const liq = getSafeCentavos(item.liquidoCentavos);
     const qtd = getSafeCentavos(item.quantidade);
 
@@ -479,17 +467,7 @@ export function renderAlagoasChoroplethMap(
     bucket.brutoCentavos += getSafeCentavos(item.brutoCentavos);
     bucket.descontoCentavos += getSafeCentavos(item.descontoCentavos);
     bucket.quantidade += qtd;
-    bucket.municipios.push({
-      codigo: cod || item.codigoMunicipio || '',
-      nome: item.municipio || getMunicipioAlagoas(cod)?.nome || cod,
-      liquidoCentavos: liq,
-      quantidade: qtd,
-    });
     totalMunicipalCentavos += liq;
-  }
-
-  for (const agg of regionAgg.values()) {
-    agg.municipios.sort((a, b) => b.liquidoCentavos - a.liquidoCentavos);
   }
 
   const stateLiq = getSafeCentavos(stateFund?.liquidoCentavos);
@@ -497,45 +475,54 @@ export function renderAlagoasChoroplethMap(
   const totalGeralCentavos = totalMunicipalCentavos + stateLiq;
 
   const nonCapitalValues = [];
-  for (const agg of regionAgg.values()) {
-    if (!agg.regiao.isCapital) {
+  for (const agg of muniAgg.values()) {
+    if (!agg.mun.isCapital) {
       nonCapitalValues.push(agg.liquidoCentavos);
     }
   }
   const { thresholds, labels } = computeChoroplethBuckets(nonCapitalValues);
 
   const activeClean = String(municipioAtivo || '').trim();
-  const activeRegion =
+  const activeMun =
     activeClean && activeClean.toUpperCase() !== 'AL'
       ? getRegiaoPorMunicipio(activeClean)
       : null;
   const isStateActive = activeClean.toUpperCase() === 'AL';
 
-  // 2. Monta SVG dos 21 polígonos com ALAGOAS_MAP_TIGHT_VIEWBOX + sombra rígida
-  const pathsMarkup = ALAGOAS_MAP_REGIONS.map((reg) => {
-    const agg = regionAgg.get(reg.id);
-    const bucketClass = reg.isCapital
-      ? 'al-map-muni--capital'
-      : getBucketClass(agg.liquidoCentavos, thresholds);
-    const selectedClass = activeRegion?.id === reg.id ? 'is-selected' : '';
-    const aria = `${reg.nome} (${reg.mesorregiao}): ${formatCurrencyFromCentavos(agg.liquidoCentavos)}, ${formatInteger(agg.quantidade)} lançamentos`;
+  // 2. Renderiza TODOS os 102 polígonos oficiais (capital e selecionado por cima para borda nítida)
+  const orderedMuns = [...ALAGOAS_MAP_REGIONS].sort((a, b) => {
+    const prioA = (activeMun?.codigoIbge === a.codigoIbge ? 2 : 0) + (a.isCapital ? 1 : 0);
+    const prioB = (activeMun?.codigoIbge === b.codigoIbge ? 2 : 0) + (b.isCapital ? 1 : 0);
+    return prioA - prioB;
+  });
 
-    return `<path
+  const pathsMarkup = orderedMuns
+    .map((mun) => {
+      const agg = muniAgg.get(mun.codigoIbge);
+      const bucketClass = mun.isCapital
+        ? 'al-map-muni--capital'
+        : getBucketClass(agg.liquidoCentavos, thresholds);
+      const selectedClass = activeMun?.codigoIbge === mun.codigoIbge ? 'is-selected' : '';
+      const aria = `${mun.nome} (IBGE ${mun.codigoIbge} · ${mun.mesorregiao}): ${formatCurrencyFromCentavos(agg.liquidoCentavos)}, ${formatInteger(agg.quantidade)} lançamentos`;
+
+      return `<path
       class="al-map-muni ${bucketClass} ${selectedClass}"
-      d="${reg.path}"
-      data-region-id="${escapeHtml(reg.id)}"
-      data-codigo-ibge="${escapeHtml(reg.destaquePrincipal)}"
+      d="${mun.path}"
+      data-region-id="${escapeHtml(mun.codigoIbge)}"
+      data-codigo-ibge="${escapeHtml(mun.codigoIbge)}"
       tabindex="0"
       role="button"
       aria-label="${escapeHtml(aria)}"
     ></path>`;
-  }).join('');
+    })
+    .join('');
 
-  const maceioReg = ALAGOAS_MAP_REGIONS.find((r) => r.isCapital);
-  const maceioPinMarkup = maceioReg
+  const maceioMun = ALAGOAS_MAP_REGIONS.find((r) => r.isCapital);
+  const maceioPinMarkup = maceioMun
     ? `<g pointer-events="none">
-        <circle cx="${maceioReg.centroid.x}" cy="${maceioReg.centroid.y}" r="5.5" fill="#142B5B" stroke="#FFFFFF" stroke-width="2"></circle>
-        <text x="${maceioReg.centroid.x + 10}" y="${maceioReg.centroid.y + 4}" font-family="Montserrat, sans-serif" font-size="11" font-weight="800" fill="#142B5B">Maceió</text>
+        <line x1="${maceioMun.centroid.x}" y1="${maceioMun.centroid.y}" x2="${maceioMun.centroid.x + 28}" y2="${maceioMun.centroid.y + 4}" stroke="#142B5B" stroke-width="1.5"></line>
+        <circle cx="${maceioMun.centroid.x}" cy="${maceioMun.centroid.y}" r="4.5" fill="#142B5B" stroke="#FFFFFF" stroke-width="1.8"></circle>
+        <text x="${maceioMun.centroid.x + 32}" y="${maceioMun.centroid.y + 8}" font-family="Montserrat, sans-serif" font-size="11.5" font-weight="800" fill="#142B5B">Maceió</text>
       </g>`
     : '';
 
@@ -543,7 +530,7 @@ export function renderAlagoasChoroplethMap(
     totalGeralCentavos > 0 ? (stateLiq / totalGeralCentavos) * 100 : 0;
 
   container.innerHTML = `
-    <div class="al-map-legend" aria-label="Legenda de faixas de repasse">
+    <div class="al-map-legend" aria-label="Legenda de faixas de repasse (102 municípios)">
       <span class="al-map-legend__item"><span class="al-map-swatch al-map-swatch--q1"></span>${escapeHtml(labels[0])}</span>
       <span class="al-map-legend__item"><span class="al-map-swatch al-map-swatch--q2"></span>${escapeHtml(labels[1])}</span>
       <span class="al-map-legend__item"><span class="al-map-swatch al-map-swatch--q3"></span>${escapeHtml(labels[2])}</span>
@@ -552,13 +539,13 @@ export function renderAlagoasChoroplethMap(
     </div>
 
     <div class="al-map-stage">
-      <svg class="al-map-svg" viewBox="${ALAGOAS_MAP_TIGHT_VIEWBOX}" role="img" aria-label="Mapa coroplético dos 102 municípios de Alagoas em 21 regiões">
-        <text x="42" y="76" font-family="Montserrat, sans-serif" font-size="9.5" font-weight="800" letter-spacing="0.08em" fill="${ALAGOAS_MAP_COLORS.geoLabel}">SERTÃO</text>
-        <text x="242" y="76" font-family="Montserrat, sans-serif" font-size="9.5" font-weight="800" letter-spacing="0.08em" fill="${ALAGOAS_MAP_COLORS.geoLabel}">AGRESTE</text>
-        <text x="425" y="72" font-family="Montserrat, sans-serif" font-size="9" font-weight="800" letter-spacing="0.06em" fill="${ALAGOAS_MAP_COLORS.geoLabel}">LITORAL</text>
-        <text x="40" y="314" font-family="Montserrat, sans-serif" font-size="9" font-weight="700" letter-spacing="0.06em" fill="${ALAGOAS_MAP_COLORS.geoLabel}">RIO SÃO FRANCISCO</text>
+      <svg class="al-map-svg" viewBox="${ALAGOAS_MAP_TIGHT_VIEWBOX}" role="img" aria-label="Mapa coroplético oficial dos 102 municípios de Alagoas (malha IBGE)">
+        <text x="30" y="22" font-family="Montserrat, sans-serif" font-size="10" font-weight="800" letter-spacing="0.08em" fill="${ALAGOAS_MAP_COLORS.geoLabel}">SERTÃO</text>
+        <text x="235" y="22" font-family="Montserrat, sans-serif" font-size="10" font-weight="800" letter-spacing="0.08em" fill="${ALAGOAS_MAP_COLORS.geoLabel}">AGRESTE</text>
+        <text x="455" y="22" font-family="Montserrat, sans-serif" font-size="10" font-weight="800" letter-spacing="0.08em" fill="${ALAGOAS_MAP_COLORS.geoLabel}">LITORAL</text>
+        <text x="24" y="336" font-family="Montserrat, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.06em" fill="${ALAGOAS_MAP_COLORS.geoLabel}">RIO SÃO FRANCISCO · 102 MUNICÍPIOS (IBGE)</text>
 
-        <path d="${ALAGOAS_MAP_SHADOW_PATH}" fill="${ALAGOAS_MAP_COLORS.shadow}" opacity="0.92" pointer-events="none"></path>
+        <path d="${ALAGOAS_MAP_SHADOW_PATH}" fill="${ALAGOAS_MAP_COLORS.shadow}" opacity="0.9" pointer-events="none"></path>
         <g class="al-map-regions">${pathsMarkup}</g>
         ${maceioPinMarkup}
       </svg>
@@ -584,33 +571,25 @@ export function renderAlagoasChoroplethMap(
     </div>
   `;
 
-  // 3. Interatividade: hover, tooltip rico, clique e teclado
+  // 3. Interatividade 1:1 para cada um dos 102 municípios: hover, tooltip rico, clique e teclado
   const stageEl = container.querySelector('.al-map-stage');
   const tooltipEl = container.querySelector('.al-map-tooltip');
   const pathEls = container.querySelectorAll('.al-map-muni');
   const stateInsetEl = container.querySelector('.al-map-state-inset');
 
-  function showRegionTooltip(regId, eventOrTarget) {
-    const agg = regionAgg.get(regId);
+  function showMuniTooltip(codigoIbge, eventOrTarget) {
+    const agg = muniAgg.get(codigoIbge);
     if (!agg || !tooltipEl || !stageEl) return;
 
     const pctTotal =
       totalGeralCentavos > 0 ? (agg.liquidoCentavos / totalGeralCentavos) * 100 : 0;
 
-    const topNomes = agg.municipios.slice(0, 3).map((m) => m.nome);
-    const totalMunsRegiao = agg.regiao.municipiosIbge.length;
-    const extras = Math.max(0, totalMunsRegiao - topNomes.length);
-    const munsResumo =
-      topNomes.length > 0
-        ? `${topNomes.join(', ')}${extras > 0 ? ` (+${extras})` : ''}`
-        : `${totalMunsRegiao} município(s)`;
-
     tooltipEl.innerHTML = `
-      <div class="al-map-tooltip__title">${escapeHtml(agg.regiao.nome)}</div>
+      <div class="al-map-tooltip__title">${escapeHtml(agg.mun.nome)}</div>
       <div class="al-map-tooltip__value">${escapeHtml(formatCurrencyFromCentavos(agg.liquidoCentavos))}</div>
       <div class="tabular-nums">${escapeHtml(formatInteger(agg.quantidade))} lanç. · ${escapeHtml(formatPercent(pctTotal))} de AL</div>
-      <div style="margin-top:3px; opacity:0.9; font-size:10px;">${escapeHtml(munsResumo)}</div>
-      <div class="al-map-tooltip__hint">Clique para explorar município →</div>
+      <div style="margin-top:3px; opacity:0.9; font-size:10px;">${escapeHtml(agg.mun.mesorregiao)} · IBGE ${escapeHtml(agg.mun.codigoIbge)}</div>
+      <div class="al-map-tooltip__hint">Clique para filtrar este município →</div>
     `;
 
     if (eventOrTarget && typeof eventOrTarget.clientX === 'number') {
@@ -625,20 +604,24 @@ export function renderAlagoasChoroplethMap(
   }
 
   for (const pathEl of pathEls) {
-    const regId = pathEl.dataset.regionId;
-    const codigoPrincipal = pathEl.dataset.codigoIbge;
+    const codigoIbge = pathEl.dataset.codigoIbge;
 
-    pathEl.addEventListener('mouseenter', (ev) => showRegionTooltip(regId, ev));
-    pathEl.addEventListener('mousemove', (ev) => showRegionTooltip(regId, ev));
+    pathEl.addEventListener('mouseenter', (ev) => {
+      pathEl.parentNode?.appendChild(pathEl);
+      showMuniTooltip(codigoIbge, ev);
+    });
+    pathEl.addEventListener('mousemove', (ev) => showMuniTooltip(codigoIbge, ev));
     pathEl.addEventListener('mouseleave', hideTooltip);
-    pathEl.addEventListener('focus', () => showRegionTooltip(regId, pathEl));
+    pathEl.addEventListener('focus', () => {
+      pathEl.parentNode?.appendChild(pathEl);
+      showMuniTooltip(codigoIbge, pathEl);
+    });
     pathEl.addEventListener('blur', hideTooltip);
 
     const handleSelect = () => {
-      const agg = regionAgg.get(regId);
-      const topCodigo = agg?.municipios?.[0]?.codigo || codigoPrincipal;
+      const agg = muniAgg.get(codigoIbge);
       if (typeof onSelectMunicipio === 'function') {
-        onSelectMunicipio(topCodigo, agg?.regiao);
+        onSelectMunicipio(codigoIbge, agg?.mun);
       }
     };
 
@@ -668,11 +651,11 @@ export function renderAlagoasChoroplethMap(
 }
 
 /* ============================================================================
- * 3. Mapa Compacto de Localização do Município (Aba 02 Município)
+ * 3. Mapa Compacto de Localização do Município (Aba 02 Município — 102 IBGE)
  * ============================================================================ */
 
 /**
- * Renderiza o mapa compacto de localização de 1 dos 102 municípios de Alagoas.
+ * Renderiza o mapa compacto oficial dos 102 municípios destacando exatamente o município selecionado.
  */
 export function renderMunicipioLocationMap(
   container,
@@ -681,26 +664,35 @@ export function renderMunicipioLocationMap(
   if (!container) return;
 
   const mun = getMunicipioAlagoas(codigoIbge || nomeMunicipio);
-  const regiao = getRegiaoPorMunicipio(codigoIbge || nomeMunicipio);
+  const munPoly = getRegiaoPorMunicipio(codigoIbge || nomeMunicipio);
   const labelNome = mun?.nome || nomeMunicipio || 'Município selecionado';
-  const labelMeso = mun?.mesorregiao || regiao?.mesorregiao || 'Alagoas';
+  const labelMeso = mun?.mesorregiao || munPoly?.mesorregiao || 'Alagoas';
 
-  const paths = ALAGOAS_MAP_REGIONS.map((r) => {
-    const isSelected = regiao && r.id === regiao.id;
-    const cls = isSelected ? 'al-map-muni is-selected' : 'al-map-muni al-map-muni--q1';
-    return `<path class="${cls}" d="${r.path}" style="cursor:default;${isSelected ? '' : 'opacity:0.78;'}"></path>`;
-  }).join('');
+  // Renderiza o selecionado por último para o contorno ficar nítido acima dos vizinhos
+  const ordered = [...ALAGOAS_MAP_REGIONS].sort((a, b) => {
+    const selA = munPoly && a.codigoIbge === munPoly.codigoIbge ? 1 : 0;
+    const selB = munPoly && b.codigoIbge === munPoly.codigoIbge ? 1 : 0;
+    return selA - selB;
+  });
 
-  const pin = regiao
+  const paths = ordered
+    .map((m) => {
+      const isSelected = munPoly && m.codigoIbge === munPoly.codigoIbge;
+      const cls = isSelected ? 'al-map-muni is-selected' : 'al-map-muni al-map-muni--q1';
+      return `<path class="${cls}" d="${m.path}" style="cursor:default;${isSelected ? '' : 'opacity:0.84;'}"><title>${escapeHtml(m.nome)}</title></path>`;
+    })
+    .join('');
+
+  const pin = munPoly
     ? `<g pointer-events="none">
-        <circle cx="${regiao.centroid.x}" cy="${regiao.centroid.y}" r="11" fill="#DEB03C" opacity="0.35"></circle>
-        <circle cx="${regiao.centroid.x}" cy="${regiao.centroid.y}" r="5.5" fill="#142B5B" stroke="#FFFFFF" stroke-width="2"></circle>
+        <circle cx="${munPoly.centroid.x}" cy="${munPoly.centroid.y}" r="14" fill="#DEB03C" opacity="0.38"></circle>
+        <circle cx="${munPoly.centroid.x}" cy="${munPoly.centroid.y}" r="5.5" fill="#142B5B" stroke="#FFFFFF" stroke-width="2"></circle>
       </g>`
     : '';
 
   container.innerHTML = `
-    <div class="al-map-stage" style="min-height:148px; padding:8px;">
-      <svg class="al-map-svg" viewBox="${ALAGOAS_MAP_TIGHT_VIEWBOX}" style="max-height:136px;" role="img" aria-label="Localização de ${escapeHtml(labelNome)} (${escapeHtml(labelMeso)}) no mapa de Alagoas">
+    <div class="al-map-stage" style="min-height:154px; padding:8px;">
+      <svg class="al-map-svg" viewBox="${ALAGOAS_MAP_TIGHT_VIEWBOX}" style="max-height:142px;" role="img" aria-label="Localização exata de ${escapeHtml(labelNome)} (${escapeHtml(labelMeso)}) entre os 102 municípios de Alagoas">
         <path d="${ALAGOAS_MAP_SHADOW_PATH}" fill="${ALAGOAS_MAP_COLORS.shadow}" opacity="0.88"></path>
         ${paths}
         ${pin}

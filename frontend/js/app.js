@@ -503,9 +503,18 @@ async function bootstrapConnectivityAndData() {
     await getSaude({ key: 'app-saude', timeoutMs: 8000 });
     setApiOnlineState(true);
 
+    // Renderiza a aba ativa imediatamente sem bloquear pela carga de /api/opcoes
+    renderActiveView();
+    renderModals();
+
+    const f = getState().filtrosGlobais;
+    const opcoesParams = {};
+    if (f.de) opcoesParams.de = f.de;
+    if (f.ate) opcoesParams.ate = f.ate;
+
     const [fontes, opcoes, atualizacao] = await Promise.all([
-      getFontes({ key: 'app-fontes' }),
-      getOpcoes({}, { key: 'app-opcoes' }),
+      getFontes({ key: 'app-fontes' }).catch(() => null),
+      getOpcoes(opcoesParams, { key: 'app-opcoes' }).catch(() => null),
       getAtualizacoes({ key: 'app-sync-boot' }).catch(() => null),
     ]);
 
@@ -515,14 +524,14 @@ async function bootstrapConnectivityAndData() {
     }
     if (opcoes && typeof opcoes === 'object') {
       cachedOpcoes = opcoes;
+      if (getState().modais?.filtrosAvancadosAberto) {
+        renderModals();
+      }
     }
     if (atualizacao) {
       currentSyncSituacao = atualizacao;
       updateHeaderContext();
     }
-
-    renderActiveView();
-    renderModals();
   } catch (err) {
     if (isAbortError(err)) return;
     setApiOnlineState(
