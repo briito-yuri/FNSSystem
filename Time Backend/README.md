@@ -16,9 +16,9 @@ Veja o ponto de retomada e os trabalhos pendentes em [Continuidade do Projeto](C
 
 - **Java:** esquema v4, importador CGU mensal e rota `/api/transferencias-cgu` prontos. As fontes FNS mensais, anuais e CGU ficam em tabelas separadas.
 - **Interface:** raiz local conectada à API com filtros, indicadores, evolução, tabela paginada, atualização e impressão.
-- **Dados:** após o usuário informar o retorno do FNS, a página e `/recursos/anos` responderam HTTP 200. Outros Pagamentos jan/2004 e jul/2025 foram carregados de verdade e conferidos: 24/R$ 325.079,98 e 114/R$ 8.980.354,22. Campos de entidade, documento e dados bancários estão preservados; em jul/2025 há 4 CPFs e 110 CNPJs.
+- **Dados:** FNS 2004–2026 importado, 276 competências por modalidade: 389.227 pagamentos Fundo a Fundo e 63.724 Outros Pagamentos. Jan/2004 e jul/2025 de Outros Pagamentos conferem com as referências. Um conflito FAF estadual jan/2004 entre query sem entidade e soma por entidade foi identificado e documentado; consultar o checkpoint antes de afirmar reconciliação estadual histórica.
 - **CGU:** carga solicitada de 2020-01 a 2026-12 parou em 2022-04 por AWS WAF (HTTP 405 “Human Verification”). Foram importados e conferidos os 27 meses de 2020-01 a 2022-03: 31.958 linhas, R$ 4.823.048.182,32, CSV e SQLite coincidentes por mês. O arquivo existente 2025-07 também é mantido em partição independente.
-- **QA:** SQLite e API local conferidos nos dois períodos de referência; julho foi reimportado sem duplicação. `./mvnw -B -ntp clean verify` passou novamente após atualizar as evidências, com 12 testes aprovados.
+- **QA:** SQLite, API local e cobertura histórica conferidos; julho de Outros Pagamentos foi reimportado sem duplicação. Fallback testado para esfera municipal ausente em entidades de 2018. `./mvnw -B -ntp clean verify` passou com 13 testes.
 - **DevOps:** migração local v1→v4 manteve 136.497 registros FNS; a base anual v3→v4 manteve os dados anuais. Bancos e arquivos de entrada não são versionados.
 
-O próximo marco é ampliar a cobertura mês a mês pela Consulta Detalhada. A série CGU permanece separada e não se soma aos valores FNS.
+O próximo marco é reconciliar a diferença estadual FAF de jan/2004 e ampliar validações estaduais em outros períodos. A série CGU permanece separada e não se soma aos valores FNS.

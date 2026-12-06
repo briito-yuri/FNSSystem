@@ -16,6 +16,37 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class FonteConsultaDetalhadaTest {
     @Test
+    void completaEsferaMunicipalSomenteComIndicadoresOficiaisConsistentes() throws Exception {
+        var portalSimulado = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        portalSimulado.createContext("/entidades", troca -> responder(troca, """
+                {"uf":"AL", "municipio":"ÁGUA BRANCA", "cpfCnpj":"12345678901",
+                 "razaoSocial":"PESSOA SIMULADA", "codigoMunicipioIBGE":"270010",
+                 "esferaAdministrativa":"", "federal":false, "esferaEstadual":false,
+                 "tipoDirigente":"Prefeito(a)"}
+                """));
+        portalSimulado.createContext("/detalhe-pagamento", troca -> responder(troca, """
+                {"uf":"AL", "anoPagamento":2018, "mesPagamento":1,
+                 "id":{"indicadorFundoAFundo":"N"}, "codigoBloco":"0", "nomeBloco":"",
+                 "tipoRepasse":"OUTROS", "valorLiquido":10.00, "valorTotal":10.00,
+                 "valorDescontoTotal":0, "codigoBanco":"001", "codigoAgencia":"0001",
+                 "contaCorrente":"123456", "numeroDocumentoSiafi":"OB-1"}
+                """));
+        portalSimulado.start();
+        try {
+            var endereco = URI.create("http://127.0.0.1:" + portalSimulado.getAddress().getPort() + "/");
+            var fonte = new FonteConsultaDetalhada(HttpClient.newHttpClient(), endereco, List.of());
+            var parcela = fonte.buscar(YearMonth.of(2018, 1), 3);
+            assertEquals(1, parcela.repasses().size());
+            var repasse = parcela.repasses().get(0);
+            assertEquals("Água Branca", repasse.municipio());
+            assertEquals("MUNICIPAL", repasse.detalhes().get("esferaAdministrativa"));
+            assertEquals("12345678901", repasse.detalhes().get("cnpjOuCpfEntidade"));
+        } finally {
+            portalSimulado.stop(0);
+        }
+    }
+
+    @Test
     void preservaDadosPublicosDePessoaFisicaEJuridicaEClassificacaoHistorica() throws Exception {
         var portalSimulado = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         portalSimulado.createContext("/entidades", FonteConsultaDetalhadaTest::listarEntidades);

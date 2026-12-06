@@ -44,7 +44,7 @@ Os totais desta tabela vieram da consulta JSON estadual. Dos 114 registros de Ou
 
 ## Download anual e estratégia de carga
 
-A tela `consultafns.saude.gov.br/#/detalhada` aparece parada em “Aguarde” no print enviado em 5 de dezembro de 2026. O back-end não conseguiu repetir ali a consulta mensal nessa sessão. Os arquivos que já foram importados vieram de `portalfns.saude.gov.br/downloads/`, outro host oficial, e são agregados anuais.
+No print enviado em 5 de dezembro de 2026, a tela `consultafns.saude.gov.br/#/detalhada` aparecia parada em “Aguarde”. Esse registro descreve a tentativa anterior; o host voltou a responder e a importação mensal foi completada, conforme as seções “Reteste” e “Carga histórica FNS 2004–2026” abaixo. Os arquivos anuais vieram do host oficial `portalfns.saude.gov.br/downloads/`.
 
 O CSV 2020 e o XLSX 2025 foram carregados no SQLite local por `ImportadorAnualFns`. A ingestão grava origem, ano de referência, arquivo, SHA-256 e horário de carga em `fonte_anual`, e as linhas em `repasse_anual`. As tabelas mensais `cobertura` e `repasse` seguem isoladas. Para alimentar uma série mensal e calcular totais anuais confiáveis, deve-se importar cada arquivo/consulta com competência identificada (mês + município + modalidade + bloco) e então agregar as linhas mensais; não inferir meses da data da última liberação nem misturar a soma anual publicada com lançamentos.
 
@@ -77,3 +77,11 @@ O acesso local a `consultafns.saude.gov.br/recursos/anos` expirou com timeout TC
 Baixei julho de 2025 por `https://portaldatransparencia.gov.br/download-de-dados/transferencias/202507`. O arquivo oferece valores mensais por beneficiário e rubricas orçamentárias, com identificação da UG `257001` (Diretoria Executiva do FNS). Na amostra AL/UG 257001, o CSV tem 1.094 linhas, 120 documentos de favorecidos e 102 municípios nomeados. O valor direto do CSV somou 37.884.073.405 centavos. O SQLite devolveu a mesma contagem e soma após importar.
 
 Essa fonte é granular por competência mensal e oferece linhas agregadas por favorecido/dimensões orçamentárias. Não equivale às linhas de pagamento da Consulta FNS: não tem ordem/data bancária nem bloco FNS. Não inferir classes ou valores faltantes por aproximação e não mesclar com FNS/anuais. A API REST da CGU pode fazer consultas mensais por órgão, tipo, UF e código IBGE, mas exige cadastro de e-mail e token; o download mensal aberto não pediu credencial. [Documentação oficial da API CGU](https://portaldatransparencia.gov.br/api-de-dados)
+
+## Carga histórica FNS 2004–2026
+
+Com a Consulta Detalhada respondendo novamente, ampliei as cargas para toda a faixa operacional 2004–2026. Outros Pagamentos tem 276/276 partições mensais, 63.724 linhas e R$ 838.669.620,29 líquidos; Fundo a Fundo tem 276/276 partições, 389.227 linhas, bruto R$ 36.343.744.340,80, descontos R$ 1.136.811.060,52 e líquido R$ 35.206.933.280,28. SQLite: integridade `ok`, sem violações de chaves estrangeiras. As fontes anuais e CGU continuam isoladas dessas tabelas.
+
+O coletor encontrou sete entidades de 2018 com esfera administrativa vazia. A fonte trazia código IBGE válido, `tipoDirigente=Prefeito(a)`, `federal=false` e `esferaEstadual=false`; o código preenche esfera municipal somente nesse padrão e possui teste automatizado. As entidades têm CPF e nome divulgado, que permanecem preservados junto aos dados bancários dos pagamentos.
+
+Ainda há uma diferença a reconciliar para Fundo a Fundo jan/2004: consulta estadual vazia de município/CNPJ → 877 linhas e `valorLiquidoGeral` R$ 26.485.051,19; soma das consultas por entidade no SQLite → 979 linhas e R$ 26.554.489,61. Consulta direta municipal de Água Branca → 8 linhas/R$ 55.948,79, igual ao SQLite. Não declarar o total estadual FAF jan/2004 reconciliado até entender a semântica da resposta global. Outros Pagamentos jan/2004 e jul/2025 conferem integralmente com as respectivas referências. Evidências e saídas de comandos estão em [Continuidade do Projeto](../Continuidade%20do%20Projeto.md).

@@ -2,7 +2,7 @@
 
 Back-end local em Java para consultar pagamentos do Fundo Nacional de Saúde (FNS) em Alagoas, com os 102 municípios e o Fundo Estadual de Saúde. O aplicativo cria seu banco SQLite incorporado ao JAR.
 
-A versão atual consulta Fundo a Fundo (`2`) e Outros Pagamentos (`3`) pela fonte mensal do FNS e mantém tabelas distintas para os agregados anuais oficiais e para a série mensal alternativa da CGU. O importador CGU, o downloader por faixa e a rota de consulta foram validados com um ZIP oficial de julho de 2025. Esses dados mensais por favorecido/ação não têm ordem bancária nem bloco FNS e não substituem o detalhe da Consulta FNS. A tela da Consulta Detalhada está parada em “Aguarde” e o probe local expirou; os dados já gravados no SQLite continuam consultáveis sem rede. `./mvnw -B -ntp clean verify` passou com 12 testes. [Levantamento técnico](../Time%20Backend/Levantamento%20T%C3%A9cnico.md)
+A versão atual consulta Fundo a Fundo (`2`) e Outros Pagamentos (`3`) pela fonte mensal do FNS e mantém tabelas distintas para os agregados anuais oficiais e para a série mensal alternativa da CGU. Após o FNS voltar a responder, a base local foi carregada de janeiro/2004 a dezembro/2026 (276 competências por modalidade). O importador CGU e a série anual continuam independentes. O banco e arquivos de dados locais são ignorados pelo Git; as instruções para reconstruir a base estão nesta página. Há uma divergência a reconciliar entre o agregado estadual FAF e a soma por entidade em jan/2004; veja [Continuidade do Projeto](../Time%20Backend/Continuidade%20do%20Projeto.md) antes de interpretar esse total estadual. [Levantamento técnico](../Time%20Backend/Levantamento%20T%C3%A9cnico.md)
 
 ## Executar
 
@@ -21,7 +21,7 @@ Para mudar a localização do banco ou a porta, use `servir --banco caminho.sqli
 
 ## Atualizar
 
-O botão da futura interface chama `POST /api/atualizacoes` e acompanha `GET /api/atualizacoes`. Os limites `de` e `ate` são inclusivos e aceitam ano (`AAAA`) ou ano e mês (`AAAA-MM`). Sem datas, a atualização automática ou manual usa janeiro de 2020 ao mês corrente. Para anos anteriores, informe o início explicitamente. Sem `tipoConsulta`, o POST atualiza as duas modalidades. Repita o parâmetro para explicitar a seleção. A resposta é `202` quando a atualização começa e `409` se outra já estiver em andamento. A consulta ao banco continua disponível enquanto os dados são baixados.
+A interface local chama `POST /api/atualizacoes` e acompanha `GET /api/atualizacoes`. Os limites `de` e `ate` são inclusivos e aceitam ano (`AAAA`) ou ano e mês (`AAAA-MM`). Sem datas, a atualização automática ou manual usa janeiro de 2020 ao mês corrente. Para anos anteriores, informe o início explicitamente. Sem `tipoConsulta`, o POST atualiza as duas modalidades. Repita o parâmetro para explicitar a seleção. A resposta é `202` quando a atualização começa e `409` se outra já estiver em andamento. A consulta ao banco continua disponível enquanto os dados são baixados.
 
 Enquanto a API estiver em execução com o agendamento ativo, ela procura meses ausentes no período padrão e atualiza os três meses mais recentes a cada 24 horas. Altere a frequência com `--intervalo-minutos`. A primeira carga pode levar vários minutos, pois o FNS disponibiliza o detalhe por entidade. Cada mês e modalidade são gravados em uma transação após a leitura completa da fonte. A API expõe cobertura por mês e modalidade para acompanhar lacunas no histórico.
 
@@ -31,6 +31,15 @@ Enquanto a API estiver em execução com o agendamento ativo, ela procura meses 
 java -jar target/fns-repasses.jar atualizar --de 2004 --ate 2006 --tipo-consulta 2
 java -jar target/fns-repasses.jar atualizar --de 2025-07 --ate 2025-07 --tipo-consulta 3
 ```
+
+Para reconstruir em outra máquina a faixa usada no SQLite local, rode uma modalidade por vez e retome do primeiro mês sem cobertura se houver uma falha de rede:
+
+```bash
+java -jar target/fns-repasses.jar atualizar --de 2004 --ate 2026 --tipo-consulta 2
+java -jar target/fns-repasses.jar atualizar --de 2004 --ate 2026 --tipo-consulta 3
+```
+
+A faixa atual está no arquivo local `dados/fns-repasses.sqlite` (não versionado). A carga 2004–2026 contém 389.227 registros Fundo a Fundo e 63.724 Outros Pagamentos, distribuídos em 276 competências para cada modalidade. Os valores de entrada são oficiais; a divergência específica de Fundo a Fundo estadual jan/2004 está documentada no checkpoint.
 
 ## Consultar a base local
 
@@ -74,7 +83,7 @@ Os downloads e o banco de validação ficam em `dados/` e não entram no Git. A 
 
 ### Fonte mensal alternativa da CGU
 
-O Portal da Transparência da CGU oferece ZIP por mês em `https://portaldatransparencia.gov.br/download-de-dados/transferencias/AAAAMM`. O importador filtra UF `AL` e UG `257001` (Diretoria Executiva do Fundo Nacional de Saúde), persiste todas as colunas originais em `dados_fonte` e cria tabelas exclusivas `fonte_cgu_mensal` e `transferencia_cgu_mensal`.
+O Portal da Transparência da CGU oferece ZIP por mês em `https://portaldatransparencia.gov.br/download-de-dados/transferencias/AAAAMM`. O importador filtra UF `AL` e UG `257001` (Diretoria Executiva do Fundo Nacional de Saúde), persiste todas as colunas originais em `dados_fonte` e cria tabelas exclusivas `fonte_cgu_mensal` e `transferencia_cgu_mensal`. A faixa CGU em massa encontra AWS WAF (HTTP 405 “Human Verification”) a partir de 2022-04 nesta máquina; não contornar o desafio nem declarar essa faixa carregada.
 
 ```bash
 java -jar target/fns-repasses.jar importar-cgu-mensal --arquivo dados/fontes/alternativas/202507_Transferencias.zip --mes 2025-07
@@ -84,7 +93,7 @@ curl 'http://127.0.0.1:8765/api/transferencias-cgu?mes=2025-07&municipio=AGUA+BR
 
 `atualizar-cgu-mensal` baixa o ZIP direto da CGU por competência, guarda o arquivo em `dados/fontes/alternativas/` e importa o recorte AL/UG FNS no SQLite. Para períodos maiores, informe `--de` e `--ate` inclusivos; a execução é sequencial, faz pausa curta entre os meses e pode ser repetida para retomar, pois cada arquivo é deduplicado por hash.
 
-A série CGU tem agregação mensal por favorecido e dimensões orçamentárias. O seu código municipal é SIAFI, mantido separado do IBGE, e sua classificação de transferência/modalidade não é o bloco nem o tipo de consulta da tela FNS. Os dados dessa rota não entram em `/api/repasses`, `/api/resumo` ou `/api/totais`; as consultas da série FNS mantêm a mesma fonte primária e o mesmo fluxo quando o serviço voltar.
+A série CGU tem agregação mensal por favorecido e dimensões orçamentárias. O seu código municipal é SIAFI, mantido separado do IBGE, e sua classificação de transferência/modalidade não é o bloco nem o tipo de consulta da tela FNS. Os dados dessa rota não entram em `/api/repasses`, `/api/resumo` ou `/api/totais`.
 
 ## Testes
 
@@ -92,3 +101,5 @@ A série CGU tem agregação mensal por favorecido e dimensões orçamentárias.
 mkdir -p target/tmp
 ./mvnw -B -ntp -Djava.io.tmpdir=target/tmp test
 ```
+
+A suíte atual tem 13 testes. `./mvnw -B -ntp clean verify` passou após o ajuste para esfera ausente em entidades históricas.

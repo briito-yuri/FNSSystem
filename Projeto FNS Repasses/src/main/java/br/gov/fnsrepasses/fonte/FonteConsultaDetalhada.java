@@ -287,7 +287,18 @@ public final class FonteConsultaDetalhada implements FonteRepasses {
     private static Entidade lerEntidade(JsonNode item, TipoConsulta modalidade) throws IOException {
         validarUf(item);
         String codigoFNS = texto(item, "codigoMunicipioIBGE");
-        String esfera = obrigatorio(item, "esferaAdministrativa");
+        String esfera = texto(item, "esferaAdministrativa");
+        if (esfera.isEmpty() && item.path("federal").isBoolean() && !item.path("federal").asBoolean()
+                && item.path("esferaEstadual").isBoolean() && !item.path("esferaEstadual").asBoolean()
+                && "PREFEITO(A)".equals(MunicipiosAlagoas.normalizar(texto(item, "tipoDirigente")))
+                && MunicipiosAlagoas.procurar(codigoFNS).isPresent()) {
+            // Em respostas históricas o FNS deixa a esfera vazia para titulares do município.
+            // Inferir apenas quando os flags oficiais e o tipo do dirigente apontam para a esfera municipal.
+            esfera = "MUNICIPAL";
+        }
+        if (esfera.isEmpty()) {
+            throw new IOException("Campo obrigatório ausente na resposta do FNS: esferaAdministrativa");
+        }
         String documento = obrigatorio(item, "cpfCnpj");
         boolean esferaEstadual = item.path("esferaEstadual").asBoolean()
                 || "ESTADUAL".equals(MunicipiosAlagoas.normalizar(esfera));

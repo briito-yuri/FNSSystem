@@ -74,6 +74,10 @@ java -jar target/fns-repasses.jar atualizar --de 2025-07 --ate 2025-07 --tipo-co
 
 As rotas `/api/totais` e `/api/repasses` devolveram os mesmos números e os campos de pagamento. Jul/2025 foi reimportado uma segunda vez; continuou em 114 itens, sem duplicação. Os 4 documentos CPF encontrados em jul/2025 mantêm nome, documento e dados bancários divulgados pelo FNS. Código de bloco `0` veio em 105 linhas e foi mantido como “Sem bloco informado”; 9 linhas têm bloco Manutenção. `PRAGMA integrity_check=ok`; `foreign_key_check` vazio. Os detalhes e saídas do SQLite estão no [checkpoint](../Continuidade%20do%20Projeto.md).
 
+Em seguida, importei Outros Pagamentos de 2004 a 2026 e completei Fundo a Fundo em 2004–2019; FAF já tinha 2020–2026. O banco contém 276/276 competências por modalidade (552 partições), 389.227 pagamentos FAF e 63.724 Outros Pagamentos. A conferência total dos dois períodos de referência de Outros Pagamentos permanece exata.
+
+Ponto aberto de reconciliação: para Fundo a Fundo jan/2004, uma consulta sem município/documento retornou 877 linhas e total geral líquido de R$ 26.485.051,19; a soma das consultas por entidade armazenadas localmente é 979 linhas / R$ 26.554.489,61. A consulta estadual também não soma linha a linha ao total geral. Consulta direta de Água Branca (código FNS `270010`) retornou 8 / R$ 55.948,79 e SQLite coincide exatamente. Até esclarecer a semântica da consulta global, não usar a soma estadual FAF jan/2004 como total reconciliado. A série municipal continua disponível.
+
 ## Validação alternativa mensal CGU
 
 O teste de integração cria um ZIP em formato oficial, importa apenas linhas de Alagoas vinculadas à UG do FNS `257001`, confere R$ em centavos, rejeita linha de outra UF/UG, reimporta sem duplicar e consulta a rota HTTP local. A série continua isolada em relação a `repasse` e `repasse_anual`.
