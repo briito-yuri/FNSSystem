@@ -41,6 +41,8 @@ java -jar target/fns-repasses.jar atualizar --de 2004 --ate 2026 --tipo-consulta
 
 A faixa de referência está no arquivo local `dados/fns-repasses.sqlite`. Consulte `/api/cobertura` para identificar a versão atual de cada competência e o [status do projeto](../status.md#cobertura-da-base-de-refer%C3%AAncia) para os totais conferidos.
 
+As 33 competências Fundo a Fundo reprocessadas nesta revisão já foram aplicadas ao banco padrão desta máquina. A base local passou na verificação de integridade. Para reconstruir a base em outro ambiente, execute os comandos acima com o coletor atualizado. [Instruções de retomada e registro entre sessões](../Time%20Backend/Passagem%20do%20Projeto.md)
+
 ## Consultar a base local
 
 | Método e rota | Resultado |

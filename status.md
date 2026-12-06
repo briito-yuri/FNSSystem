@@ -2,7 +2,7 @@
 
 O FNS Repasses permite consultar, em um painel local, os pagamentos registrados pelo Fundo Nacional de Saúde para os 102 municípios de Alagoas e o Fundo Estadual de Saúde. O painel consulta os dados já armazenados sem internet. A atualização depende da conexão com o FNS.
 
-**Posição de 5 de dezembro de 2026.** O painel tem detalhe por lançamento e relatórios resumido e detalhado, com a indicação de cobertura nas duas prévias. A verificação de Fundo a Fundo explica o agrupamento feito pelo FNS e corrigiu a sobreposição de uma parcela municipal. A base mensal cobre janeiro de 2004 a dezembro de 2026 nas duas modalidades. [Continuidade do projeto](Time%20Backend/Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega)
+**Posição de 5 de dezembro de 2026.** O painel tem detalhe por lançamento e relatórios resumido e detalhado, com a indicação de cobertura nas duas prévias. A revisão de Fundo a Fundo explicou o agrupamento feito pelo FNS, corrigiu a coleta e aplicou 33 competências reconferidas ao banco local. A base mensal cobre janeiro de 2004 a dezembro de 2026 nas duas modalidades. [Continuidade do projeto](Time%20Backend/Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega) · [Passagem para a próxima sessão](Time%20Backend/Passagem%20do%20Projeto.md)
 
 ## O que está disponível
 
@@ -20,15 +20,15 @@ O FNS Repasses permite consultar, em um painel local, os pagamentos registrados 
 
 | Modalidade | Período gravado | Competências gravadas | Pagamentos |
 | --- | --- | ---: | ---: |
-| Fundo a Fundo | jan/2004 a dez/2026 | 276 de 276 | 389.227 |
+| Fundo a Fundo | jan/2004 a dez/2026 | 276 de 276 | 389.198 |
 | Outros Pagamentos | jan/2004 a dez/2026 | 276 de 276 | 63.724 |
-| Total | jan/2004 a dez/2026 | 552 por mês e modalidade | 452.951 |
+| Total | jan/2004 a dez/2026 | 552 por mês e modalidade | 452.922 |
 
-O quadro registra a carga original antes da correção histórica. A conferência direta no SQLite registrou `integrity_check` como `ok` e encontrou zero violações de chaves estrangeiras. Em Outros Pagamentos, dez/2004 e jan/2022 foram consultados e gravados com quantidade zero. Cobertura indica que a competência foi processada. A reconciliação dos totais com o portal é uma verificação adicional. [Registro da carga e da revisão](Time%20Backend/Continuidade%20do%20Projeto.md#carga-hist%C3%B3rica-mensal-ap%C3%B3s-o-fns-voltar-5-de-dezembro-de-2026)
+O quadro registra a base após a correção histórica. As 552 contagens por competência coincidem com as linhas. A conferência direta no SQLite registrou `integrity_check` como `ok` e encontrou zero violações de chaves estrangeiras. Em Outros Pagamentos, dez/2004 e jan/2022 foram consultados e gravados com quantidade zero. Cobertura indica que a competência foi processada. A reconciliação dos totais com o portal é uma verificação adicional. [Registro da carga e da revisão](Time%20Backend/Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega)
 
 ```mermaid
-pie title Pagamentos na carga mensal original
-    "Fundo a Fundo" : 389227
+pie title Pagamentos na base mensal conferida
+    "Fundo a Fundo" : 389198
     "Outros Pagamentos" : 63724
 ```
 
@@ -44,6 +44,8 @@ A conferência de janeiro de 2004 reconciliou o valor líquido de **R$ 26.485.05
 | Total de registros | 877 | 979 | 978 |
 
 O coletor agora contabiliza uma vez a parcela de Maceió de R$ 69.438,42 que o FNS devolveu também na consulta do Fundo Estadual. A correção foi reimportada e conferida para janeiro e fevereiro de 2004. As amostras de julho de 2025 em Fundo a Fundo e de janeiro de 2004 e julho de 2025 em Outros Pagamentos também coincidiram. A API do FNS repetiu e omitiu linhas ao paginar alguns recortes. O coletor valida uma página completa nesses casos. [Resultados e comandos de reprodução](Time%20Backend/Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega)
+
+As 33 competências Fundo a Fundo foram atualizadas primeiro em uma cópia do banco. Os seis recortes com trocas de linhas por paginação reproduziram os valores conferidos, e a busca pelas 29 sobreposições candidatas voltou vazia. A base padrão recebeu somente as competências conferidas, em uma transação, após a criação e verificação de um backup local. [Registro do reprocessamento](Time%20Backend/Continuidade%20do%20Projeto.md#reconcilia%C3%A7%C3%A3o-por-entidade-e-por-munic%C3%ADpio)
 
 ## Fontes e arquitetura
 
@@ -101,7 +103,6 @@ O trabalho usa a branch `feat/backend-fns`. Dados locais, arquivos baixados, cac
 
 | Item | Ação |
 | --- | --- |
-| Reprocessamento histórico | A atualização seletiva das competências encontradas pela auditoria está em execução na cópia do SQLite. |
 | Navegação dos indicadores para lançamentos | Abertura direta do recorte ao selecionar um total ou grupo permanece prevista. |
 | Cobertura parcial da CGU | Informar os períodos disponíveis quando a fonte for citada ou consultada. |
 | Exportação CSV | Etapa posterior. |
@@ -110,5 +111,6 @@ O trabalho usa a branch `feat/backend-fns`. Dados locais, arquivos baixados, cac
 ## Referências de implementação
 
 - As decisões de arquitetura, os registros de entrega e os testes anteriores estão na documentação da equipe. [Levantamento técnico](Time%20Backend/Levantamento%20T%C3%A9cnico.md) · [Registro de QA](Time%20Backend/QA/README.md) · [Continuidade](Time%20Backend/Continuidade%20do%20Projeto.md)
+- Sessões que retomarem o projeto podem registrar decisões, evidências e perguntas no mesmo arquivo de passagem. [Instruções de retomada e troca entre sessões](Time%20Backend/Passagem%20do%20Projeto.md)
 - O painel e a API local concentram os fluxos de consulta e relatório. [Painel](Projeto%20FNS%20Repasses/src/main/resources/web/index.html) · [API local](Projeto%20FNS%20Repasses/src/main/java/br/gov/fnsrepasses/ServidorLocal.java) · [Testes de integração](Projeto%20FNS%20Repasses/src/test/java/br/gov/fnsrepasses/BackendIntegracaoTest.java)
 - A leitura dos pagamentos do FNS e o armazenamento local estão no conector e no repositório SQLite. [Conector do FNS](Projeto%20FNS%20Repasses/src/main/java/br/gov/fnsrepasses/fonte/FonteConsultaDetalhada.java) · [Repositório SQLite](Projeto%20FNS%20Repasses/src/main/java/br/gov/fnsrepasses/banco/SqliteRepositorio.java)

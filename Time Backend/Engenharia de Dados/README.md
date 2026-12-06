@@ -2,13 +2,15 @@
 
 O subagente de Engenharia de Dados investigou a fonte oficial, implementou o coletor Java e reuniu referências para conferir a carga. O código está em [FonteConsultaDetalhada.java](../../Projeto%20FNS%20Repasses/src/main/java/br/gov/fnsrepasses/fonte/FonteConsultaDetalhada.java).
 
+Para retomar o trabalho, consulte o estado da base, o roteiro de execução e a evidência das correções nos registros do projeto. [Passagem do projeto](../Passagem%20do%20Projeto.md) · [Status atual](../../status.md) · [Continuidade](../Continuidade%20do%20Projeto.md)
+
 ## Coleta e tratamento
 
 A Consulta Detalhada do FNS fornece dados estruturados em JSON. A listagem paginada de entidades identifica o município, a esfera e o documento de cada destinatário. O coletor usa esses dados para solicitar os pagamentos por entidade. O relatório estadual em XLS oferece os totais de conferência, mas a identificação do município aparece somente no cabeçalho dos relatórios individuais. Os arquivos anuais do portal informam a data da última liberação e agregam valores, o que impede reconstruir os meses de pagamento a partir deles. [Consulta Detalhada do FNS](https://consultafns.saude.gov.br/#/detalhada) · [Downloads do FNS](https://portalfns.saude.gov.br/downloads/)
 
 O coletor usa `anoPagamento` e `mesPagamento` para montar a partição mensal e conserva a competência ou parcela nos detalhes. Ele associa os municípios pelos códigos do IBGE e identifica o Fundo Estadual pela esfera da entidade, mesmo quando a consulta oficial usa o código de Maceió para a sede. Os blocos de Manutenção e Estruturação permanecem separados, e o tipo de repasse acompanha cada pagamento. [Cadastro de municípios do IBGE](https://servicodados.ibge.gov.br/api/v1/localidades/estados/27/municipios)
 
-Quando uma execução pede vários meses de um ano, o coletor baixa os pagamentos daquele ano e reparte os registros em memória. Antes de entregar os meses ao banco, confere a paginação, a UF, a modalidade Fundo a Fundo, a data de pagamento e a precisão dos valores em centavos. Um teste local com respostas reais arquivadas confirmou a reutilização da consulta anual e a recuperação após uma resposta HTTP 429 com data no cabeçalho de nova tentativa.
+Quando uma execução pede vários meses de um ano, o coletor baixa os pagamentos daquele ano e reparte os registros em memória. Antes de entregar os meses ao banco, confere a quantidade de registros, a UF, o indicador da modalidade, a data de pagamento e a precisão dos valores em centavos. Um teste local com respostas reais arquivadas confirmou a reutilização da consulta anual e a recuperação após uma resposta HTTP 429 com data no cabeçalho de nova tentativa. [Testes do coletor](../../Projeto%20FNS%20Repasses/src/test/java/br/gov/fnsrepasses/fonte/FonteConsultaDetalhadaTest.java)
 
 O FNS também publica pagamentos com o campo de bloco em branco. Esses registros ficam em `Sem bloco informado pelo FNS`, separados de Manutenção e Estruturação. O código original permanece nos detalhes quando fornecido. A ordem bancária 805483 de Cajueiro, de 9 de março de 2022, é um exemplo. O JSON informa código 0 e nome vazio. A planilha municipal inclui os R$ 3.000.000,00 líquidos com a coluna de bloco vazia, e a consulta filtrada pelo bloco de Manutenção exclui essa ordem. [Consulta Detalhada do FNS](https://consultafns.saude.gov.br/#/detalhada)
 
@@ -40,7 +42,7 @@ Os blocos históricos usam os nomes e códigos daquele período. Em janeiro de 2
 | Janeiro de 2004 | Outros Pagamentos | 24 | R$ 325.079,98 | R$ 0,00 | R$ 325.079,98 |
 | Julho de 2025 | Outros Pagamentos | 114 | R$ 8.980.354,22 | R$ 0,00 | R$ 8.980.354,22 |
 
-Os totais desta tabela vieram da consulta JSON estadual. Dos 114 registros de Outros Pagamentos em julho de 2025, 105 eram privados e tinham o bloco em branco. Os outros nove eram municipais no bloco de Manutenção. [Consulta Detalhada do FNS](https://consultafns.saude.gov.br/#/detalhada)
+Os totais desta tabela vieram da consulta JSON estadual. Em Outros Pagamentos, julho de 2025 teve 105 lançamentos com bloco em branco e nove no bloco de Manutenção. [Consulta Detalhada do FNS](https://consultafns.saude.gov.br/#/detalhada)
 
 ## Download anual e estratégia de carga
 
@@ -78,10 +80,32 @@ Baixei julho de 2025 por `https://portaldatransparencia.gov.br/download-de-dados
 
 Essa fonte é granular por competência mensal e oferece linhas agregadas por favorecido/dimensões orçamentárias. Não equivale às linhas de pagamento da Consulta FNS: não tem ordem/data bancária nem bloco FNS. Não inferir classes ou valores faltantes por aproximação e não mesclar com FNS/anuais. A API REST da CGU pode fazer consultas mensais por órgão, tipo, UF e código IBGE, mas exige cadastro de e-mail e token; o download mensal aberto não pediu credencial. [Documentação oficial da API CGU](https://portaldatransparencia.gov.br/api-de-dados)
 
+A cobertura complementar registrada vai de jan/2020 a mar/2022, com jul/2025 consultável à parte. A carga em lote parou em abr/2022 quando o servidor apresentou verificação humana. [Registro da carga CGU](../Continuidade%20do%20Projeto.md)
+
 ## Carga histórica FNS 2004–2026
 
-Com a Consulta Detalhada respondendo novamente, ampliei as cargas para toda a faixa operacional 2004–2026. Outros Pagamentos tem 276/276 partições mensais, 63.724 linhas e R$ 838.669.620,29 líquidos; Fundo a Fundo tem 276/276 partições, 389.227 linhas, bruto R$ 36.343.744.340,80, descontos R$ 1.136.811.060,52 e líquido R$ 35.206.933.280,28. SQLite: integridade `ok`, sem violações de chaves estrangeiras. As fontes anuais e CGU continuam isoladas dessas tabelas.
+Na carga original de 5 de dezembro de 2026, as duas modalidades cobriram as 276 competências da faixa de jan/2004 a dez/2026. Outros Pagamentos registrou 63.724 linhas e R$ 838.669.620,29 líquidos. Fundo a Fundo registrou 389.227 linhas, bruto de R$ 36.343.744.340,80, descontos de R$ 1.136.811.060,52 e líquido de R$ 35.206.933.280,28. `PRAGMA integrity_check` retornou `ok` e `PRAGMA foreign_key_check` retornou zero linhas. Esses valores registram a base anterior ao reprocessamento histórico. [Status atual da base](../../status.md)
 
 O coletor encontrou sete entidades de 2018 com esfera administrativa vazia. A fonte trazia código IBGE válido, `tipoDirigente=Prefeito(a)`, `federal=false` e `esferaEstadual=false`; o código preenche esfera municipal somente nesse padrão e possui teste automatizado. As entidades têm CPF e nome divulgado, que permanecem preservados junto aos dados bancários dos pagamentos.
 
-Ainda há uma diferença a reconciliar para Fundo a Fundo jan/2004: consulta estadual vazia de município/CNPJ → 877 linhas e `valorLiquidoGeral` R$ 26.485.051,19; soma das consultas por entidade no SQLite → 979 linhas e R$ 26.554.489,61. Consulta direta municipal de Água Branca → 8 linhas/R$ 55.948,79, igual ao SQLite. Não declarar o total estadual FAF jan/2004 reconciliado até entender a semântica da resposta global. Outros Pagamentos jan/2004 e jul/2025 conferem integralmente com as respectivas referências. Evidências e saídas de comandos estão em [Continuidade do Projeto](../Continuidade%20do%20Projeto.md).
+### Reconciliação da consulta estadual
+
+Em jan/2004 e fev/2004 em Fundo a Fundo, a consulta estadual condensou em uma linha 102 parcelas de uma mesma ordem e processo. As parcelas somaram R$ 240.627,93 em cada mês. A consulta do Fundo Estadual também devolveu a parcela municipal de Maceió de R$ 69.438,42, contabilizada uma segunda vez na carga original. Em janeiro, os 22 campos brutos da ocorrência coincidiram após retirar os três totalizadores do FNS. [Reprodução na Consulta Detalhada](../Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega)
+
+O coletor mantém as parcelas por município e retira do lote do Fundo Estadual a ocorrência que a fonte identifica como municipal quando encontra a contraparte exata na mesma cidade. O pareamento preserva a multiplicidade das outras ocorrências. Com 102 parcelas na base e uma linha no totalizador estadual, o detalhe validado tem 101 registros a mais e o mesmo valor líquido. [Código do coletor](../../Projeto%20FNS%20Repasses/src/main/java/br/gov/fnsrepasses/fonte/FonteConsultaDetalhada.java)
+
+| Período e modalidade | Estadual | SQLite após recarga na cópia | Líquido em ambas |
+| --- | ---: | ---: | ---: |
+| Jan/2004 · Fundo a Fundo | 877 | 978 | R$ 26.485.051,19 |
+| Fev/2004 · Fundo a Fundo | 887 | 988 | R$ 25.439.365,39 |
+| Jul/2025 · Fundo a Fundo | 2.344 | 2.344 | R$ 417.938.695,18 |
+| Jan/2004 · Outros Pagamentos | 24 | 24 | R$ 325.079,98 |
+| Jul/2025 · Outros Pagamentos | 114 | 114 | R$ 8.980.354,22 |
+
+### Paginação e recarga seletiva
+
+A auditoria encontrou linhas repetidas e omitidas nas páginas de 500 do FNS. Quando a fonte anuncia páginas adicionais, o coletor pede uma única página com a quantidade total anunciada e valida se a resposta veio completa. Uma resposta incompleta encerra a atualização com erro e preserva o mês anterior no SQLite. [Reprodução da paginação](../Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega)
+
+Os seis recortes afetados pela paginação foram dez/2005, dez/2014, dez/2015, nov/2016, dez/2016 e nov/2017 em Fundo a Fundo. A recarga completa abrangeu 33 competências dessa modalidade. O ensaio em uma cópia do SQLite reproduziu as diferenças esperadas nos seis recortes e a verificação das 29 sobreposições candidatas voltou vazia. Após conferir a cópia e o backup local, as competências validadas foram aplicadas à base padrão em uma transação. [Evidências por competência](../Continuidade%20do%20Projeto.md#reconcilia%C3%A7%C3%A3o-por-entidade-e-por-munic%C3%ADpio)
+
+A base padrão tem 389.198 lançamentos Fundo a Fundo e 63.724 de Outros Pagamentos, total de 452.922 em 552 partições por mês e modalidade. As contagens por competência coincidiram com os lançamentos. `PRAGMA integrity_check` retornou `ok` e `PRAGMA foreign_key_check` retornou zero linhas. [Status da base](../../status.md)

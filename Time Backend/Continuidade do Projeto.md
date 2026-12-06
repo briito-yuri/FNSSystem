@@ -1,6 +1,6 @@
 # Continuidade do Projeto FNS Repasses
 
-Este documento registra o escopo, as decisões e o ponto de retomada do trabalho. A visão geral da entrega está no [status do projeto](../status.md). A arquitetura e a operação estão no [Levantamento Técnico](Levantamento%20T%C3%A9cnico.md), e os comandos estão no [README do projeto](../Projeto%20FNS%20Repasses/README.md).
+Este documento registra o escopo, as decisões e as evidências do trabalho. A visão geral da entrega está no [status do projeto](../status.md). Para retomar ou deixar uma mensagem a outra sessão, use a [passagem do projeto](Passagem%20do%20Projeto.md). A arquitetura está no [Levantamento Técnico](Levantamento%20T%C3%A9cnico.md), e os comandos estão no [README do projeto](../Projeto%20FNS%20Repasses/README.md).
 
 ## Decisões do projeto
 
@@ -187,6 +187,10 @@ A comparação da antiga paginação de 500 com a página única encontrou seis 
 | Nov/2017 | Maceió | 1 | −R$ 1.273.891,82 |
 
 Quando a fonte anuncia mais páginas, o coletor pede uma página com o total informado e valida a quantidade recebida. O teste em jul/2025 recebeu as 2.344 linhas completas, com soma igual ao agregado. Se a fonte não entregar a página completa, a atualização sinaliza a falha e o mês já armazenado permanece consultável.
+
+Foram reprocessadas 33 competências Fundo a Fundo na cópia do SQLite. O conjunto abrange os anos de 2004 e 2005, set/2009, dez/2014, dez/2015, nov–dez/2016, set–nov/2017 e jul/2024. As duas faixas que expiraram na primeira tentativa terminaram após nova consulta. Os seis recortes da tabela reproduziram os deltas esperados, e nenhuma das 29 correspondências candidatas entre parcelas municipais e estaduais permaneceu na verificação. As competências conferidas foram aplicadas ao banco padrão em uma transação, após ensaio em uma cópia e verificação do backup local `dados/fns-repasses-antes-reconciliacao-20261205-225819.sqlite`.
+
+O SQLite atualizado contém 389.198 lançamentos Fundo a Fundo e 63.724 de Outros Pagamentos, total de 452.922. As 552 contagens por competência coincidem com os lançamentos. `PRAGMA integrity_check` retornou `ok`, e `PRAGMA foreign_key_check` voltou vazio.
 
 #### Detalhes de pagamento e relatórios
 

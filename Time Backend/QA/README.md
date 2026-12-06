@@ -1,4 +1,6 @@
-# QA do back-end
+# QA do back-end e do painel
+
+A retomada começa pelo estado da branch, pela base usada na validação e pelo roteiro de verificação. [Passagem do projeto](../Passagem%20do%20Projeto.md) · [Status atual](../../status.md) · [Continuidade](../Continuidade%20do%20Projeto.md)
 
 ## Testes automatizados
 
@@ -37,6 +39,8 @@ O SQLite passou nas verificações `integrity_check` e `foreign_key_check`. A qu
 
 Em 5 de dezembro de 2026, `./mvnw -B -ntp clean verify` concluiu com `BUILD SUCCESS`: 12 testes, zero falhas, zero erros e zero ignorados. Os testes de importação anual e mensal CGU validam escopo, valores monetários em centavos, metadados de arquivo e período, idempotência, isolamento de cada fonte e descarga HTTP para pasta temporária.
 
+Na revisão que acrescentou cobertura por recorte, relatórios e correções no FNS, o mesmo comando concluiu com `BUILD SUCCESS` e 23 testes aprovados. A suíte cobre a obtenção da página única completa e a rejeição de uma consulta acima do limite de 3.000 registros. Cobre também o pareamento da parcela municipal repetida na consulta do Fundo Estadual, a consulta de cobertura por modalidade e a distinção entre mês ausente e mês com zero. [Testes da API](../../Projeto%20FNS%20Repasses/src/test/java/br/gov/fnsrepasses/BackendIntegracaoTest.java) · [Testes do coletor](../../Projeto%20FNS%20Repasses/src/test/java/br/gov/fnsrepasses/fonte/FonteConsultaDetalhadaTest.java)
+
 ## Importação anual oficial
 
 Os downloads são do Portal FNS (`https://portalfns.saude.gov.br/downloads/`), endereço separado da Consulta Detalhada. CSV de 2020 e XLSX de 2025 foram importados para SQLite local ignorado pelo Git. `PRAGMA integrity_check` respondeu `ok`.
@@ -74,9 +78,30 @@ java -jar target/fns-repasses.jar atualizar --de 2025-07 --ate 2025-07 --tipo-co
 
 As rotas `/api/totais` e `/api/repasses` devolveram os mesmos números e os campos de pagamento. Jul/2025 foi reimportado uma segunda vez; continuou em 114 itens, sem duplicação. Os 4 documentos CPF encontrados em jul/2025 mantêm nome, documento e dados bancários divulgados pelo FNS. Código de bloco `0` veio em 105 linhas e foi mantido como “Sem bloco informado”; 9 linhas têm bloco Manutenção. `PRAGMA integrity_check=ok`; `foreign_key_check` vazio. Os detalhes e saídas do SQLite estão no [checkpoint](../Continuidade%20do%20Projeto.md).
 
-Em seguida, importei Outros Pagamentos de 2004 a 2026 e completei Fundo a Fundo em 2004–2019; FAF já tinha 2020–2026. O banco contém 276/276 competências por modalidade (552 partições), 389.227 pagamentos FAF e 63.724 Outros Pagamentos. A conferência total dos dois períodos de referência de Outros Pagamentos permanece exata.
+Em seguida, a importação cobriu Outros Pagamentos de 2004 a 2026 e completou Fundo a Fundo em 2004–2019, somando a carga já existente de 2020–2026. Antes da revisão histórica, o banco tinha 276 competências por modalidade, com 389.227 pagamentos Fundo a Fundo e 63.724 Outros Pagamentos. Os dois períodos de referência de Outros Pagamentos coincidiram com o FNS. [Estado atual da base](../../status.md)
 
-Ponto aberto de reconciliação: para Fundo a Fundo jan/2004, uma consulta sem município/documento retornou 877 linhas e total geral líquido de R$ 26.485.051,19; a soma das consultas por entidade armazenadas localmente é 979 linhas / R$ 26.554.489,61. A consulta estadual também não soma linha a linha ao total geral. Consulta direta de Água Branca (código FNS `270010`) retornou 8 / R$ 55.948,79 e SQLite coincide exatamente. Até esclarecer a semântica da consulta global, não usar a soma estadual FAF jan/2004 como total reconciliado. A série municipal continua disponível.
+A primeira conferência de jan/2004 encontrou 877 linhas com líquido de R$ 26.485.051,19 na consulta estadual e 979 linhas com líquido de R$ 26.554.489,61 na base por entidade. A investigação confirmou um agrupamento estadual de 102 parcelas em uma linha e uma parcela municipal de Maceió de R$ 69.438,42 repetida na consulta do Fundo Estadual. Com a correção do pareamento e da paginação, o SQLite reprocessado registrou 978 linhas em jan/2004 e 988 em fev/2004. Os líquidos de R$ 26.485.051,19 e R$ 25.439.365,39 coincidiram com as consultas estaduais de 877 e 887 linhas, respectivamente. Água Branca também coincidiu, com oito linhas e R$ 55.948,79 na amostra de janeiro. [Evidências, amostras e comandos da reconciliação](../Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega)
+
+### Validação com o JAR e o Chromium
+
+O JAR foi executado em uma cópia do SQLite com Fundo a Fundo de 2004 reprocessado. A consulta conjunta de dez/2003 a jan/2004 verificou oito grupos no resumo e 1.002 lançamentos no relatório detalhado. A interface mostrou dez/2003 como ausente e dez/2004 em Outros Pagamentos como consultado com zero. A validação abriu detalhes por teclado, conferiu os campos do lançamento e verificou a volta de foco à lista. A falha injetada na segunda página de detalhes manteve a impressão bloqueada. A nova tentativa carregou todas as linhas e gerou um PDF em memória. [Registro da validação](../Continuidade%20do%20Projeto.md#detalhes-de-pagamento-e-relat%C3%B3rios)
+
+Para reproduzir sobre uma cópia da base padrão atualizada, execute na pasta `Projeto FNS Repasses`.
+
+```bash
+./mvnw -B -ntp clean verify
+pasta_qa=$(mktemp -d)
+banco_qa="$pasta_qa/fns-qa.sqlite"
+sqlite3 -readonly dados/fns-repasses.sqlite ".backup '$banco_qa'"
+java -jar target/fns-repasses.jar servir --banco "$banco_qa" --intervalo-minutos 0
+```
+
+1. Abra o painel e consulte dez/2003 a jan/2004 com as duas modalidades. Use o teclado para abrir e fechar um lançamento e confira o foco.
+2. Prepare o relatório resumido e confirme oito grupos e a indicação de dez/2003 ausente nas duas modalidades. No detalhado, aguarde 1.002 linhas antes da impressão.
+3. Em uma verificação de falha, devolva HTTP 503 para a segunda página de `/api/repasses` com `limite=500` e `deslocamento=500`. Confira o bloqueio da impressão, restabeleça a rota e use **Tentar novamente** para gerar o PDF.
+4. Consulte dez/2004 só em Outros Pagamentos. A prévia deve informar que o mês foi consultado com zero lançamentos.
+
+A recarga seletiva de 33 competências Fundo a Fundo foi concluída na cópia e aplicada à base padrão em uma transação após o ensaio e a verificação do backup local. A conferência confirmou as diferenças esperadas nas seis competências afetadas pela paginação e a ausência das 29 sobreposições candidatas. A base padrão passou a ter 389.198 lançamentos Fundo a Fundo e 63.724 de Outros Pagamentos, total de 452.922 em 552 partições. `PRAGMA integrity_check` retornou `ok` e `PRAGMA foreign_key_check` voltou vazio. [Status da base](../../status.md) · [Registro do reprocessamento](../Continuidade%20do%20Projeto.md#reconcilia%C3%A7%C3%A3o-por-entidade-e-por-munic%C3%ADpio)
 
 ## Validação alternativa mensal CGU
 
@@ -91,6 +116,6 @@ O arquivo real `202507_Transferencias.zip`, baixado da página oficial de transf
 | Documentos de favorecidos distintos | 120 | 120 | Coincide |
 | Municípios nomeados | 102 | 102 | Coincide |
 
-API testada com a base real: `GET /api/transferencias-cgu?mes=2025-07&limite=1` retornou total 1.094 e valor 37.884.073.405 centavos; `municipio=AL` retornou 10 linhas e 4.552.155.123 centavos. Em paralelo, `/api/repasses?ano=2025&mes=7` continuou indicando 2.344 lançamentos da Consulta FNS, sem mistura com a série CGU. `PRAGMA integrity_check` retornou `ok`; `foreign_key_check` não retornou linhas.
+Na validação inicial com a base real, `GET /api/transferencias-cgu?mes=2025-07&limite=1` retornou 1.094 linhas e 37.884.073.405 centavos. O filtro `municipio=AL` retornou 10 linhas e 4.552.155.123 centavos. Em paralelo, o painel de pagamentos do FNS tinha 2.344 lançamentos Fundo a Fundo para julho de 2025. `PRAGMA integrity_check` retornou `ok` e `PRAGMA foreign_key_check` retornou zero linhas. A cobertura da série complementar CGU permanece parcial, de jan/2020 a mar/2022 e jul/2025. [Status das fontes](../../status.md)
 
 Limitação de equivalência: as linhas da CGU são agregações mensais por favorecido e rubricas. Não incluem OB/data bancária nem o bloco de financiamento da Consulta Detalhada. Servem como série de transparência mensal separada, não como validação dos totais FNS nem como substituta do detalhamento.
