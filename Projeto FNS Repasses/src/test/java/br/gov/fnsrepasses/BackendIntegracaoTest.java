@@ -553,6 +553,92 @@ class BackendIntegracaoTest {
         }
     }
 
+    @Test
+    void filtraSeparadamentePorGrupoAcaoDocumentoEntidadeEsferaProcessoPropostaPortariaObEData() throws Exception {
+        var r1 = new Repasse("2704104", "Lagoa da Canoa", "Manutenção das Ações e Serviços Públicos de Saúde", "MUNICIPAL",
+                100_00L, 0L, 100_00L, Map.ofEntries(
+                Map.entry("componente", "VIGILÂNCIA EM SAÚDE"),
+                Map.entry("codigoAcao", "62113"),
+                Map.entry("acao", "EXECUÇÃO AÇÕES VIGILÂNCIA SANITÁRIA"),
+                Map.entry("cnpjOuCpfEntidade", "11502413000190"),
+                Map.entry("entidade", "FUNDO MUNICIPAL DE SAÚDE DE LAGOA DA CANOA"),
+                Map.entry("esferaAdministrativa", "MUNICIPAL"),
+                Map.entry("processo", "25000097442202558"),
+                Map.entry("proposta", "11659171000119002"),
+                Map.entry("portaria", "6824"),
+                Map.entry("numeroOrdemBancaria", "024107"),
+                Map.entry("dataOrdemBancaria", "2026-01-07")
+        ));
+        var r2 = new Repasse("2704104", "Lagoa da Canoa", "Sem bloco informado pelo FNS", "OUTROS",
+                250_00L, 0L, 250_00L, Map.ofEntries(
+                Map.entry("componente", "FARMACIA POPULAR"),
+                Map.entry("codigoAcao", "61859"),
+                Map.entry("acao", "PROGRAMA FARMÁCIA POPULAR DO BRASIL"),
+                Map.entry("cnpjOuCpfEntidade", "12345678901"),
+                Map.entry("entidade", "FARMÁCIA CENTRAL LTDA"),
+                Map.entry("esferaAdministrativa", "PRIVADA"),
+                Map.entry("processo", "25000108308202590"),
+                Map.entry("portaria", "3214/2009"),
+                Map.entry("numeroOrdemBancaria", "B81049"),
+                Map.entry("dataOrdemBancaria", "2026-01-20")
+        ));
+        repositorio.substituir(List.of(
+                particao(YearMonth.of(2026, 1), 2, r1),
+                particao(YearMonth.of(2026, 1), 3, r2)
+        ));
+        try (var atualizador = new Atualizador(meses -> BackendIntegracaoTest::particao, repositorio, banco, RELOGIO);
+             var servidor = new ServidorLocal(0, repositorio, atualizador)) {
+            int porta = servidor.iniciar();
+
+            // /api/opcoes contextualizado com componentes, acoes e esferas
+            JsonNode opcoes = consultar(porta, "/api/opcoes?ano=2026&mes=1");
+            assertEquals(2, opcoes.path("componentes").size());
+            assertEquals(2, opcoes.path("acoes").size());
+            assertEquals(2, opcoes.path("esferas").size());
+            JsonNode opcoesFaf = consultar(porta, "/api/opcoes?ano=2026&mes=1&tipoConsulta=2");
+            assertEquals(1, opcoesFaf.path("componentes").size());
+            assertEquals("VIGILÂNCIA EM SAÚDE", opcoesFaf.path("componentes").get(0).asText());
+            assertEquals("62113", opcoesFaf.path("acoes").get(0).path("codigo").asText());
+
+            // Grupo / Componente (insensível a acento) e alias grupo=
+            assertEquals(1, consultar(porta, "/api/repasses?componente=vigilancia+em+saude").path("total").asInt());
+            assertEquals(1, consultar(porta, "/api/repasses?grupo=farmacia+popular").path("total").asInt());
+            assertEquals(2, consultar(porta, "/api/repasses?grupo=vigilancia+em+saude&grupo=farmacia+popular").path("total").asInt());
+
+            // Ação por código numérico e por nome sem acento
+            assertEquals(1, consultar(porta, "/api/repasses?acao=62113").path("total").asInt());
+            assertEquals(1, consultar(porta, "/api/repasses?acao=programa+farmacia+popular+do+brasil").path("total").asInt());
+
+            // CPF/CNPJ com pontuação (documento e alias cpfCnpj)
+            assertEquals(1, consultar(porta, "/api/repasses?documento=11.502.413/0001-90").path("total").asInt());
+            assertEquals(1, consultar(porta, "/api/repasses?cpfCnpj=123.456.789-01").path("total").asInt());
+
+            // Entidade (parcial sem acento) e Esfera
+            assertEquals(1, consultar(porta, "/api/repasses?entidade=lagoa+da+canoa").path("total").asInt());
+            assertEquals(1, consultar(porta, "/api/repasses?esfera=privada").path("total").asInt());
+
+            // Processo com pontuação, proposta, portaria (com barra) e ordem bancária (case-insensitive)
+            assertEquals(1, consultar(porta, "/api/repasses?processo=25000.097442/2025-58").path("total").asInt());
+            assertEquals(1, consultar(porta, "/api/repasses?proposta=11659.1710001/19002").path("total").asInt());
+            assertEquals(1, consultar(porta, "/api/repasses?portaria=6824").path("total").asInt());
+            assertEquals(1, consultar(porta, "/api/repasses?portaria=3214/2009").path("total").asInt());
+            assertEquals(1, consultar(porta, "/api/repasses?ordemBancaria=b81049").path("total").asInt());
+
+            // Faixa de data da Ordem Bancária + totais e resumo por município coerentes
+            assertEquals(1, consultar(porta, "/api/repasses?dataObDe=2026-01-01&dataObAte=2026-01-10").path("total").asInt());
+            assertEquals(250_00L, consultar(porta, "/api/totais?dataObDe=2026-01-15&dataObAte=2026-01-31")
+                    .path("liquidoCentavos").asLong());
+            assertEquals(100_00L, consultar(porta, "/api/resumo/municipios?documento=11502413000190&grupo=vigilancia+em+saude")
+                    .get(0).path("liquidoCentavos").asLong());
+
+            // Validações 400
+            assertEquals(400, enviar(porta, "/api/repasses?documento=sem-digitos", false).statusCode());
+            assertEquals(400, enviar(porta, "/api/repasses?processo=---", false).statusCode());
+            assertEquals(400, enviar(porta, "/api/repasses?dataObDe=2026-01-20&dataObAte=2026-01-10", false).statusCode());
+            assertEquals(400, enviar(porta, "/api/repasses?dataObDe=data-invalida", false).statusCode());
+        }
+    }
+
     private static Set<String> periodosCobertos(JsonNode cobertura) {
         return StreamSupport.stream(cobertura.spliterator(), false)
                 .map(periodo -> periodo.path("mes").asInt() + "/" + periodo.path("tipoConsulta").asInt())

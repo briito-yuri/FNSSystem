@@ -7,6 +7,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import org.sqlite.Function;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,7 +38,8 @@ public final class SqliteRepositorio {
     private static final Pattern MARCAS_DIACRITICAS = Pattern.compile("\\p{M}+");
     private static final Pattern ESPACOS = Pattern.compile("[\\p{Z}\\s]+");
     private static final Pattern CODIGO_IBGE = Pattern.compile("[0-9]{6,7}");
-    private static final int VERSAO_ESQUEMA = 4;
+    private static final Pattern NAO_DIGITOS = Pattern.compile("[^0-9]+");
+    private static final int VERSAO_ESQUEMA = 5;
     private static final String CRIAR_COBERTURA = """
             CREATE TABLE IF NOT EXISTS cobertura (
                 tipo_consulta INTEGER NOT NULL CHECK (tipo_consulta IN (2, 3)),
@@ -188,6 +191,7 @@ public final class SqliteRepositorio {
                     case 1 -> migrarFundoAFundo(comando);
                     case 2 -> migrarFontesAnuais(comando);
                     case 3 -> migrarTransferenciasCgu(comando);
+                    case 4 -> migrarIndicesDetalhes(comando);
                     case VERSAO_ESQUEMA -> { }
                     default -> throw new SQLException("Versão de esquema SQLite incompatível: " + versao);
                 }
@@ -216,6 +220,14 @@ public final class SqliteRepositorio {
         comando.execute("CREATE INDEX IF NOT EXISTS repasse_municipio ON repasse (municipio_chave)");
         comando.execute("CREATE INDEX IF NOT EXISTS repasse_codigo_municipio ON repasse (codigo_municipio)");
         comando.execute("CREATE INDEX IF NOT EXISTS repasse_ibge_base ON repasse (substr(codigo_municipio, 1, 6))");
+        comando.execute("CREATE INDEX IF NOT EXISTS repasse_documento ON repasse (json_extract(detalhes, '$.cnpjOuCpfEntidade'))");
+        comando.execute("CREATE INDEX IF NOT EXISTS repasse_processo ON repasse (json_extract(detalhes, '$.processo'))");
+        comando.execute("CREATE INDEX IF NOT EXISTS repasse_proposta ON repasse (json_extract(detalhes, '$.proposta'))");
+        comando.execute("CREATE INDEX IF NOT EXISTS repasse_portaria ON repasse (json_extract(detalhes, '$.portaria'))");
+        comando.execute("CREATE INDEX IF NOT EXISTS repasse_ob ON repasse (json_extract(detalhes, '$.numeroOrdemBancaria'))");
+        comando.execute("CREATE INDEX IF NOT EXISTS repasse_data_ob ON repasse (json_extract(detalhes, '$.dataOrdemBancaria'))");
+        comando.execute("CREATE INDEX IF NOT EXISTS repasse_componente ON repasse (json_extract(detalhes, '$.componente'))");
+        comando.execute("CREATE INDEX IF NOT EXISTS repasse_codigo_acao ON repasse (json_extract(detalhes, '$.codigoAcao'))");
         comando.execute("CREATE INDEX IF NOT EXISTS anual_municipio_periodo ON repasse_anual (municipio_codigo, fonte_id)");
         comando.execute("CREATE INDEX IF NOT EXISTS cgu_mensal_periodo ON transferencia_cgu_mensal (fonte_id, numero_linha)");
         comando.execute("CREATE INDEX IF NOT EXISTS cgu_mensal_municipio ON transferencia_cgu_mensal (municipio_nome)");
@@ -234,6 +246,11 @@ public final class SqliteRepositorio {
     private static void migrarTransferenciasCgu(Statement comando) throws SQLException {
         comando.execute(CRIAR_FONTES_CGU);
         comando.execute(CRIAR_TRANSFERENCIAS_CGU);
+        criarIndices(comando);
+        comando.execute("PRAGMA user_version = " + VERSAO_ESQUEMA);
+    }
+
+    private static void migrarIndicesDetalhes(Statement comando) throws SQLException {
         criarIndices(comando);
         comando.execute("PRAGMA user_version = " + VERSAO_ESQUEMA);
     }
@@ -567,8 +584,11 @@ public final class SqliteRepositorio {
             }
             List<String> blocos = lerOpcoes(conexao, condicoes, "bloco", "bloco_chave");
             List<String> tiposRepasse = lerOpcoes(conexao, condicoes, "tipo_repasse", "tipo_chave");
+            List<String> componentes = lerOpcoesJson(conexao, condicoes, "$.componente");
+            List<String> esferas = lerOpcoesJson(conexao, condicoes, "$.esferaAdministrativa");
+            List<Acao> acoes = lerAcoes(conexao, condicoes);
             conexao.commit();
-            return new Opcoes(List.copyOf(municipios), blocos, tiposRepasse);
+            return new Opcoes(List.copyOf(municipios), blocos, tiposRepasse, componentes, acoes, esferas);
         }
     }
 
@@ -577,6 +597,18 @@ public final class SqliteRepositorio {
         try (Statement comando = conexao.createStatement()) {
             comando.execute("PRAGMA busy_timeout = 5000");
             comando.execute("PRAGMA foreign_keys = ON");
+            Function.create(conexao, "fns_chave", new Function() {
+                @Override
+                protected void xFunc() throws SQLException {
+                    String valor = value_text(0);
+                    String normalizado = chave(valor);
+                    if (normalizado == null) {
+                        result();
+                    } else {
+                        result(normalizado);
+                    }
+                }
+            }, 1, Function.FLAG_DETERMINISTIC);
             return conexao;
         } catch (SQLException falha) {
             try {
@@ -942,6 +974,57 @@ public final class SqliteRepositorio {
         return List.copyOf(opcoes);
     }
 
+    private static List<String> lerOpcoesJson(Connection conexao, Condicoes condicoes, String caminho)
+            throws SQLException {
+        List<String> opcoes = new ArrayList<>();
+        String filtroBase = condicoes.sql();
+        String clausulaNaoNulo = "json_extract(detalhes, '" + caminho + "') IS NOT NULL"
+                + " AND length(trim(json_extract(detalhes, '" + caminho + "'))) > 0";
+        String where = filtroBase.isEmpty() ? " WHERE " + clausulaNaoNulo : filtroBase + " AND " + clausulaNaoNulo;
+        String sql = "SELECT min(json_extract(detalhes, '" + caminho + "')) AS valor FROM repasse" + where
+                + " GROUP BY fns_chave(json_extract(detalhes, '" + caminho + "'))"
+                + " ORDER BY fns_chave(json_extract(detalhes, '" + caminho + "'))";
+        try (PreparedStatement consulta = conexao.prepareStatement(sql)) {
+            condicoes.aplicar(consulta);
+            try (ResultSet resultado = consulta.executeQuery()) {
+                while (resultado.next()) {
+                    String valor = resultado.getString(1);
+                    if (valor != null && !valor.isBlank()) {
+                        opcoes.add(valor);
+                    }
+                }
+            }
+        }
+        return List.copyOf(opcoes);
+    }
+
+    private static List<Acao> lerAcoes(Connection conexao, Condicoes condicoes) throws SQLException {
+        List<Acao> acoes = new ArrayList<>();
+        String filtroBase = condicoes.sql();
+        String clausulaNaoNulo = "json_extract(detalhes, '$.acao') IS NOT NULL"
+                + " AND length(trim(json_extract(detalhes, '$.acao'))) > 0";
+        String where = filtroBase.isEmpty() ? " WHERE " + clausulaNaoNulo : filtroBase + " AND " + clausulaNaoNulo;
+        String sql = """
+                SELECT coalesce(min(json_extract(detalhes, '$.codigoAcao')), '') AS codigo,
+                       min(json_extract(detalhes, '$.acao')) AS nome
+                FROM repasse""" + where
+                + " GROUP BY coalesce(json_extract(detalhes, '$.codigoAcao'), ''), fns_chave(json_extract(detalhes, '$.acao'))"
+                + " ORDER BY fns_chave(json_extract(detalhes, '$.acao')), codigo";
+        try (PreparedStatement consulta = conexao.prepareStatement(sql)) {
+            condicoes.aplicar(consulta);
+            try (ResultSet resultado = consulta.executeQuery()) {
+                while (resultado.next()) {
+                    String codigo = resultado.getString("codigo");
+                    String nome = resultado.getString("nome");
+                    if (nome != null && !nome.isBlank()) {
+                        acoes.add(new Acao(codigo == null || codigo.isBlank() ? null : codigo, nome));
+                    }
+                }
+            }
+        }
+        return List.copyOf(acoes);
+    }
+
     private static String chave(String texto) {
         if (texto == null || texto.isBlank()) {
             return null;
@@ -975,6 +1058,30 @@ public final class SqliteRepositorio {
         correspondencias(termos, parametros, "tipo_consulta", filtro.tiposConsulta());
         correspondencias(termos, parametros, "bloco_chave", chaves(filtro.blocos()));
         correspondencias(termos, parametros, "tipo_chave", chaves(filtro.tiposRepasse()));
+        correspondencias(termos, parametros, "fns_chave(json_extract(detalhes, '$.componente'))", chaves(filtro.componentes()));
+        correspondencias(termos, parametros, "fns_chave(json_extract(detalhes, '$.esferaAdministrativa'))", chaves(filtro.esferas()));
+        correspondenciasAcoes(termos, parametros, filtro.acoes());
+        correspondencias(termos, parametros, "json_extract(detalhes, '$.cnpjOuCpfEntidade')", somenteDigitos(filtro.documentos()));
+        correspondencias(termos, parametros, "json_extract(detalhes, '$.processo')", somenteDigitos(filtro.processos()));
+        correspondencias(termos, parametros, "json_extract(detalhes, '$.proposta')", somenteDigitos(filtro.propostas()));
+        correspondencias(termos, parametros, "json_extract(detalhes, '$.portaria')", textosLimpos(filtro.portarias()));
+        correspondencias(termos, parametros, "json_extract(detalhes, '$.numeroOrdemBancaria')",
+                textosLimpos(filtro.ordensBancarias()).stream().map(v -> v.toUpperCase(Locale.ROOT)).distinct().toList());
+        if (filtro.entidade() != null) {
+            String chaveEntidade = chave(filtro.entidade());
+            if (chaveEntidade != null) {
+                termos.add("instr(coalesce(fns_chave(json_extract(detalhes, '$.entidade')), ''), ?) > 0");
+                parametros.add(chaveEntidade);
+            }
+        }
+        if (filtro.dataObDe() != null) {
+            termos.add("json_extract(detalhes, '$.dataOrdemBancaria') >= ?");
+            parametros.add(filtro.dataObDe().toString());
+        }
+        if (filtro.dataObAte() != null) {
+            termos.add("json_extract(detalhes, '$.dataOrdemBancaria') <= ?");
+            parametros.add(filtro.dataObAte().toString());
+        }
         if (filtro.busca() != null) {
             String termoOriginal = filtro.busca();
             String termoMinusculo = termoOriginal.toLowerCase(Locale.ROOT);
@@ -1037,6 +1144,45 @@ public final class SqliteRepositorio {
         return valores.stream().map(SqliteRepositorio::chave).filter(Objects::nonNull).distinct().toList();
     }
 
+    private static List<String> somenteDigitos(List<String> valores) {
+        return valores.stream()
+                .map(v -> v == null ? "" : NAO_DIGITOS.matcher(v).replaceAll(""))
+                .filter(v -> !v.isEmpty())
+                .distinct()
+                .toList();
+    }
+
+    private static List<String> textosLimpos(List<String> valores) {
+        return valores.stream()
+                .map(v -> v == null ? "" : v.strip())
+                .filter(v -> !v.isEmpty())
+                .distinct()
+                .toList();
+    }
+
+    private static void correspondenciasAcoes(List<String> termos, List<Object> parametros, List<String> acoes) {
+        List<String> limpas = textosLimpos(acoes);
+        if (limpas.isEmpty()) {
+            return;
+        }
+        List<String> subtermos = new ArrayList<>();
+        for (String acao : limpas) {
+            if (acao.matches("[0-9]+")) {
+                subtermos.add("json_extract(detalhes, '$.codigoAcao') = ?");
+                parametros.add(acao);
+            } else {
+                String chaveAcao = chave(acao);
+                if (chaveAcao != null) {
+                    subtermos.add("fns_chave(json_extract(detalhes, '$.acao')) = ?");
+                    parametros.add(chaveAcao);
+                }
+            }
+        }
+        if (!subtermos.isEmpty()) {
+            termos.add("(" + String.join(" OR ", subtermos) + ")");
+        }
+    }
+
     private static void limitePeriodo(List<String> termos, List<Object> parametros, String operador, YearMonth limite) {
         if (limite != null) {
             termos.add("(ano, mes) " + operador + " (?, ?)");
@@ -1095,7 +1241,10 @@ public final class SqliteRepositorio {
     public record InventarioFontes(FnsMensalInventario fnsMensal, List<FonteAnualResumo> fnsAnual,
                                    CguInventario cguMensal) {}
 
-    public record Opcoes(List<Municipio> municipios, List<String> blocos, List<String> tiposRepasse) {}
+    public record Acao(String codigo, String nome) {}
+
+    public record Opcoes(List<Municipio> municipios, List<String> blocos, List<String> tiposRepasse,
+                         List<String> componentes, List<Acao> acoes, List<String> esferas) {}
 
     public record Municipio(String codigo, String nome) {}
 }

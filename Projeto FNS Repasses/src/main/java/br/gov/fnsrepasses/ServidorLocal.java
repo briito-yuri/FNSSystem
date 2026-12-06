@@ -18,7 +18,9 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.time.DateTimeException;
+import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.stream.Stream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -38,21 +40,25 @@ final class ServidorLocal implements AutoCloseable {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Pattern ORIGEM_LOCAL =
             Pattern.compile("^http://(localhost|127\\.0\\.0\\.1)(:[0-9]{1,5})?$");
-    private static final Set<String> CAMPOS_REPETIVEIS = Set.of("tipoConsulta", "bloco", "tipoRepasse");
-    private static final Set<String> FILTROS =
-            Set.of("ano", "mes", "de", "ate", "municipio", "tipoConsulta", "bloco", "tipoRepasse", "busca");
-    private static final Set<String> FILTROS_EXPORTACAO =
-            Set.of("ano", "mes", "de", "ate", "municipio", "tipoConsulta", "bloco", "tipoRepasse", "busca",
-                    "ordenarPor", "direcao");
-    private static final Set<String> FILTROS_PAGINADOS =
-            Set.of("ano", "mes", "de", "ate", "municipio", "tipoConsulta", "bloco", "tipoRepasse", "busca",
-                    "ordenarPor", "direcao", "limite", "deslocamento");
-    private static final Set<String> FILTROS_COMPARACAO =
-            Set.of("ano", "mes", "de", "ate", "municipio", "tipoConsulta", "bloco", "tipoRepasse", "busca",
-                    "anoA", "mesA", "deA", "ateA", "municipioA",
-                    "anoB", "mesB", "deB", "ateB", "municipioB");
+    private static final Set<String> CAMPOS_REPETIVEIS = Set.of(
+            "tipoConsulta", "bloco", "tipoRepasse",
+            "componente", "grupo", "acao", "documento", "cpfCnpj",
+            "esfera", "processo", "proposta", "portaria", "ordemBancaria");
+    private static final Set<String> FILTROS = Set.of(
+            "ano", "mes", "de", "ate", "municipio", "tipoConsulta", "bloco", "tipoRepasse", "busca",
+            "componente", "grupo", "acao", "documento", "cpfCnpj", "entidade", "esfera",
+            "processo", "proposta", "portaria", "ordemBancaria", "dataObDe", "dataObAte");
+    private static final Set<String> FILTROS_EXPORTACAO = uniao(FILTROS, Set.of("ordenarPor", "direcao"));
+    private static final Set<String> FILTROS_PAGINADOS = uniao(FILTROS_EXPORTACAO, Set.of("limite", "deslocamento"));
     private static final Set<String> CHAVES_LADO =
             Set.of("anoA", "mesA", "deA", "ateA", "municipioA", "anoB", "mesB", "deB", "ateB", "municipioB");
+    private static final Set<String> FILTROS_COMPARACAO = uniao(FILTROS, CHAVES_LADO);
+
+    private static Set<String> uniao(Set<String> a, Set<String> b) {
+        Set<String> combinado = new HashSet<>(a);
+        combinado.addAll(b);
+        return Set.copyOf(combinado);
+    }
 
     private final HttpServer servidor;
     private final ExecutorService executor = Executors.newFixedThreadPool(4);
@@ -214,10 +220,15 @@ final class ServidorLocal implements AutoCloseable {
                     var opcoesBanco = repositorio.opcoes(filtro(parametros));
                     var modalidades = Arrays.stream(TipoConsulta.values())
                             .map(tipo -> Map.of("id", tipo.id(), "nome", tipo.nome())).toList();
-                    responder(troca, 200, Map.of("municipios", MunicipiosAlagoas.listar(),
+                    responder(troca, 200, Map.of(
+                            "municipios", MunicipiosAlagoas.listar(),
                             "fundoEstadual", MunicipiosAlagoas.FUNDO_ESTADUAL,
-                            "blocos", opcoesBanco.blocos(), "tiposRepasse", opcoesBanco.tiposRepasse(),
-                            "tiposConsulta", modalidades));
+                            "blocos", opcoesBanco.blocos(),
+                            "tiposRepasse", opcoesBanco.tiposRepasse(),
+                            "tiposConsulta", modalidades,
+                            "componentes", opcoesBanco.componentes(),
+                            "acoes", opcoesBanco.acoes(),
+                            "esferas", opcoesBanco.esferas()));
                 }
                 case "/api/atualizacoes" -> {
                     if (metodo.equals("POST")) {
@@ -328,11 +339,25 @@ final class ServidorLocal implements AutoCloseable {
         Integer mes = parametros.inteiro("mes" + sufixoPeriodo);
         String deTexto = parametros.unico("de" + sufixoPeriodo, null);
         String ateTexto = parametros.unico("ate" + sufixoPeriodo, null);
+        List<String> componentes = Stream.concat(
+                parametros.lista("componente").stream(),
+                parametros.lista("grupo").stream()).toList();
+        List<String> documentos = Stream.concat(
+                parametros.lista("documento").stream(),
+                parametros.lista("cpfCnpj").stream()).toList();
+        String dataObDeTexto = parametros.unico("dataObDe", null);
+        String dataObAteTexto = parametros.unico("dataObAte", null);
         return new FiltroConsulta(ano, mes,
                 Intervalo.inicio(deTexto),
                 Intervalo.fim(ateTexto, atualizador.mesAtual()), municipio,
                 parametros.tiposConsulta(), parametros.lista("bloco"), parametros.lista("tipoRepasse"),
-                parametros.unico("busca", null));
+                parametros.unico("busca", null),
+                componentes, parametros.lista("acao"),
+                documentos, parametros.unico("entidade", null), parametros.lista("esfera"),
+                parametros.lista("processo"), parametros.lista("proposta"),
+                parametros.lista("portaria"), parametros.lista("ordemBancaria"),
+                dataObDeTexto == null ? null : LocalDate.parse(dataObDeTexto),
+                dataObAteTexto == null ? null : LocalDate.parse(dataObAteTexto));
     }
 
     private Comparacao comparar(Parametros parametros) throws SQLException {
