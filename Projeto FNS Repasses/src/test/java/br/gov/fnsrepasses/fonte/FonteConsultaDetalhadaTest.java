@@ -3,6 +3,9 @@ package br.gov.fnsrepasses.fonte;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -13,17 +16,19 @@ import java.time.YearMonth;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class FonteConsultaDetalhadaTest {
-    @Test
-    void completaEsferaMunicipalSomenteComIndicadoresOficiaisConsistentes() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"270010", "2700102"})
+    void completaEsferaMunicipalComCodigoIbgeDeSeisOuSeteDigitos(String codigoIbge) throws Exception {
         var portalSimulado = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         portalSimulado.createContext("/entidades", troca -> responder(troca, """
                 {"uf":"AL", "municipio":"ÁGUA BRANCA", "cpfCnpj":"12345678901",
-                 "razaoSocial":"PESSOA SIMULADA", "codigoMunicipioIBGE":"270010",
+                 "razaoSocial":"PESSOA SIMULADA", "codigoMunicipioIBGE":"%s",
                  "esferaAdministrativa":"", "federal":false, "esferaEstadual":false,
                  "tipoDirigente":"Prefeito(a)"}
-                """));
+                """.formatted(codigoIbge)));
         portalSimulado.createContext("/detalhe-pagamento", troca -> responder(troca, """
                 {"uf":"AL", "anoPagamento":2018, "mesPagamento":1,
                  "id":{"indicadorFundoAFundo":"N"}, "codigoBloco":"0", "nomeBloco":"",
@@ -41,6 +46,31 @@ class FonteConsultaDetalhadaTest {
             assertEquals("Água Branca", repasse.municipio());
             assertEquals("MUNICIPAL", repasse.detalhes().get("esferaAdministrativa"));
             assertEquals("12345678901", repasse.detalhes().get("cnpjOuCpfEntidade"));
+        } finally {
+            portalSimulado.stop(0);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "AL, 12345678901",
+            "ÁGUA BRANCA, 12345678901",
+            "270010, 11659171000143",
+            "2700102, 11.659.171/0001-43"
+    })
+    void rejeitaEsferaVaziaComIdentificacaoNaoMunicipal(String codigo, String documento) throws Exception {
+        var portalSimulado = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        portalSimulado.createContext("/entidades", troca -> responder(troca, """
+                {"uf":"AL", "cpfCnpj":"%s", "codigoMunicipioIBGE":"%s",
+                 "esferaAdministrativa":"", "federal":false, "esferaEstadual":false,
+                 "tipoDirigente":"Prefeito(a)"}
+                """.formatted(documento, codigo)));
+        portalSimulado.start();
+        try {
+            var endereco = URI.create("http://127.0.0.1:" + portalSimulado.getAddress().getPort() + "/");
+            var fonte = new FonteConsultaDetalhada(HttpClient.newHttpClient(), endereco, List.of());
+            var erro = assertThrows(IOException.class, () -> fonte.buscar(YearMonth.of(2018, 1), 3));
+            assertEquals("Campo obrigatório ausente na resposta do FNS: esferaAdministrativa", erro.getMessage());
         } finally {
             portalSimulado.stop(0);
         }
