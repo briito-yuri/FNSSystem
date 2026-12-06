@@ -5,7 +5,7 @@ Este documento consolida **tudo o que o back-end Java + SQLite entrega pronto** 
 - **Estado do back-end:** Concluído e validado (`e1c3c1b`, 27/27 testes aprovados, esquema SQLite v5 com índices de expressão para busca instantânea em 452.922 lançamentos de jan/2004 a dez/2026).
 - **Base URL padrão:** `http://127.0.0.1:8765`
 - **Banco local padrão:** `Projeto FNS Repasses/dados/fns-repasses.sqlite` (leitura 100% offline; internet usada somente ao disparar atualização).
-- **Documentação complementar:** [Status do projeto](status.md) · [README do back-end](Projeto%20FNS%20Repasses/README.md) · [Passagem técnica](Time%20Backend/Passagem%20do%20Projeto.md)
+- **Documentação complementar:** [README principal](README.md) · [Status do projeto](status.md) · [Guia técnico do back-end](Projeto%20FNS%20Repasses/README.md)
 
 ---
 
@@ -13,10 +13,9 @@ Este documento consolida **tudo o que o back-end Java + SQLite entrega pronto** 
 
 ### Forma mais rápida — Inicializador pronto (`iniciar-backend.command`)
 
-Na raiz do repositório (note o espaço no final do nome da pasta local `'/Users/brito/Desktop/FNSSystem '`), dê **duplo clique** em [iniciar-backend.command](iniciar-backend.command) no Finder (macOS) ou execute pelo terminal:
+Na raiz do repositório, dê **duplo clique** em [iniciar-backend.command](iniciar-backend.command) no Finder (macOS) ou execute pelo terminal (para subir Back-End + Front-End juntos, use [iniciar-sistema.command](iniciar-sistema.command)):
 
 ```bash
-cd '/Users/brito/Desktop/FNSSystem '
 ./iniciar-backend.command
 ```
 
@@ -38,7 +37,7 @@ FNS_INTERVALO_MINUTOS=1440 FNS_PORTA=8765 ./iniciar-backend.command
 ### Execução manual via Maven / Java
 
 ```bash
-cd '/Users/brito/Desktop/FNSSystem /Projeto FNS Repasses'
+cd "Projeto FNS Repasses"
 ./mvnw -B -ntp clean verify
 ```
 

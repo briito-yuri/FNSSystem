@@ -1,5 +1,10 @@
 .DS_Store
+.idea/
+**/.idea/
 /.pesquisa*/
+/Team de Design/
+/Time Backend/
+/Time Frontend/
 **/.mvn-cache/
 **/target/
 **/dados/
@@ -10,5 +15,3 @@
 *.db-*
 .env
 .env.*
-
-/.pesquisa*/

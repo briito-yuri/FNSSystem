@@ -2,7 +2,7 @@
 
 O FNS Repasses permite consultar, em um painel local, os pagamentos registrados pelo Fundo Nacional de Saúde para os 102 municípios de Alagoas e o Fundo Estadual de Saúde. O painel consulta os dados já armazenados sem internet. A atualização depende da conexão com o FNS.
 
-**Posição de 5 de dezembro de 2026.** **Back-end concluído e pronto para integração com o front-end.** A API local entrega consultas mensais paginadas com `id`, detalhe por ID, busca textual e ordenação, indicadores totais, evolução por mês/bloco/tipo, ranking por município, cobertura de recorte, comparação entre períodos ou municípios, exportação CSV, inventário de fontes (incluindo cobertura parcial da CGU e agregados anuais) e CORS configurável para desenvolvimento local (`--origem-permitida`). A base mensal cobre janeiro de 2004 a dezembro de 2026 nas duas modalidades (452.922 lançamentos em 552 competências). [Contrato da API para o Front-End](CONTRATO-API-FRONTEND.md) · [Continuidade do projeto](Time%20Backend/Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega) · [Passagem para a próxima sessão](Time%20Backend/Passagem%20do%20Projeto.md)
+**Posição de 6 de dezembro de 2026.** **Back-End e Front-End concluídos e integrados.** A API local (Java 17 + SQLite v5) entrega consultas mensais paginadas com `id`, detalhe por ID, busca textual, 11 filtros dedicados, indicadores totais, evolução por mês/bloco/tipo, ranking por município, cobertura em 3 estados, comparação A×B, exportação CSV UTF-8 BOM, inventário de fontes e CORS local. O Front-End (`frontend/`, HTML5 + CSS3 + ES Modules sem build) entrega 5 abas unificadas, mapa coroplético oficial do IBGE com todos os **102 municípios de Alagoas** (`AL ≠ Maceió`), controles Neo-Pop customizados, responsividade Mobile (`390px`) e **6 modelos de relatórios PDF A4** com download direto em 1 clique. A base mensal cobre janeiro de 2004 a dezembro de 2026 nas duas modalidades (452.922 lançamentos em 552 competências). [README principal](README.md) · [Contrato da API](CONTRATO-API-FRONTEND.md)
 
 ## O que está disponível
 
@@ -26,7 +26,7 @@ O FNS Repasses permite consultar, em um painel local, os pagamentos registrados 
 | Outros Pagamentos | jan/2004 a dez/2026 | 276 de 276 | 63.724 |
 | Total | jan/2004 a dez/2026 | 552 por mês e modalidade | 452.922 |
 
-O quadro registra a base após a correção histórica. As 552 contagens por competência coincidem com as linhas. A conferência direta no SQLite registrou `integrity_check` como `ok` e encontrou zero violações de chaves estrangeiras. Em Outros Pagamentos, dez/2004 e jan/2022 foram consultados e gravados com quantidade zero. Cobertura indica que a competência foi processada. A reconciliação dos totais com o portal é uma verificação adicional. [Registro da carga e da revisão](Time%20Backend/Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega)
+O quadro registra a base após a correção histórica. As 552 contagens por competência coincidem com as linhas. A conferência direta no SQLite registrou `integrity_check` como `ok` e encontrou zero violações de chaves estrangeiras. Em Outros Pagamentos, dez/2004 e jan/2022 foram consultados e gravados com quantidade zero. Cobertura indica que a competência foi processada. A reconciliação dos totais com o portal é uma verificação adicional.
 
 ```mermaid
 pie title Pagamentos na base mensal conferida
@@ -45,9 +45,9 @@ A conferência de janeiro de 2004 reconciliou o valor líquido de **R$ 26.485.05
 | Registros atribuídos ao Fundo Estadual | 49 | 50 | 49 |
 | Total de registros | 877 | 979 | 978 |
 
-O coletor agora contabiliza uma vez a parcela de Maceió de R$ 69.438,42 que o FNS devolveu também na consulta do Fundo Estadual. A correção foi reimportada e conferida para janeiro e fevereiro de 2004. As amostras de julho de 2025 em Fundo a Fundo e de janeiro de 2004 e julho de 2025 em Outros Pagamentos também coincidiram. A API do FNS repetiu e omitiu linhas ao paginar alguns recortes. O coletor valida uma página completa nesses casos. [Resultados e comandos de reprodução](Time%20Backend/Continuidade%20do%20Projeto.md#revis%C3%A3o-da-entrega)
+O coletor agora contabiliza uma vez a parcela de Maceió de R$ 69.438,42 que o FNS devolveu também na consulta do Fundo Estadual. A correção foi reimportada e conferida para janeiro e fevereiro de 2004. As amostras de julho de 2025 em Fundo a Fundo e de janeiro de 2004 e julho de 2025 em Outros Pagamentos também coincidiram. A API do FNS repetiu e omitiu linhas ao paginar alguns recortes. O coletor valida uma página completa nesses casos.
 
-As 33 competências Fundo a Fundo foram atualizadas primeiro em uma cópia do banco. Os seis recortes com trocas de linhas por paginação reproduziram os valores conferidos, e a busca pelas 29 sobreposições candidatas voltou vazia. A base padrão recebeu somente as competências conferidas, em uma transação, após a criação e verificação de um backup local. [Registro do reprocessamento](Time%20Backend/Continuidade%20do%20Projeto.md#reconcilia%C3%A7%C3%A3o-por-entidade-e-por-munic%C3%ADpio)
+As 33 competências Fundo a Fundo foram atualizadas primeiro em uma cópia do banco. Os seis recortes com trocas de linhas por paginação reproduziram os valores conferidos, e a busca pelas 29 sobreposições candidatas voltou vazia. A base padrão recebeu somente as competências conferidas, em uma transação, após a criação e verificação de um backup local.
 
 ## Fontes e arquitetura
 
@@ -77,7 +77,7 @@ O coletor obtém as entidades e os pagamentos do FNS, confere o mês e a modalid
 
 ## Operação e verificação
 
-Para subir rapidamente o servidor local com CORS de desenvolvimento e atualização automática desligada, execute [iniciar-backend.command](iniciar-backend.command) na raiz do repositório (ou dê duplo clique no macOS). Use `--com-atualizacao` ou `FNS_INTERVALO_MINUTOS=1440` quando quiser ativar o agendamento. Para compilar manualmente, é necessário JDK 17 ou posterior. Execute os comandos abaixo a partir da raiz do repositório. `--intervalo-minutos 0` desativa o agendamento durante a conferência. Para usar outra base, informe `--banco` com o caminho do arquivo SQLite. [Guia do projeto](Projeto%20FNS%20Repasses/README.md) · [DevOps](Time%20Backend/DevOps/README.md)
+Para subir o sistema completo (Back-End + Front-End) com 1 clique, execute [iniciar-sistema.command](iniciar-sistema.command) na raiz do repositório. Para subir apenas a API local, execute [iniciar-backend.command](iniciar-backend.command) (use `--com-atualizacao` para ativar o agendamento). Para compilar manualmente, é necessário JDK 17 ou posterior. [Guia do back-end](Projeto%20FNS%20Repasses/README.md)
 
 ```bash
 ./iniciar-backend.command
@@ -102,20 +102,20 @@ curl 'http://127.0.0.1:8765/api/totais?de=2004-01&ate=2004-01&tipoConsulta=2'
 
 O trabalho usa a branch `feat/backend-fns`. Dados locais, arquivos baixados, caches e artefatos do build ficam fora do Git. [Histórico no GitHub](https://github.com/briito-yuri/FNSSystem/tree/feat/backend-fns)
 
-## Próxima etapa: Front-End
+## Front-End Oficial Integrado
 
-O back-end está completo para esta entrega. O desenvolvimento do front-end será conduzido em agenda própria a partir do [Contrato da API para o Front-End](CONTRATO-API-FRONTEND.md), que documenta rotas, filtros, regras de domínio, exemplos reais e tipos TypeScript.
+O front-end está concluído em `frontend/` (HTML5 + CSS3 + JS ES Modules sem build obrigatório), servido via [dev-server.py](frontend/dev-server.py) com proxy transparente para `/api/*` e geração direta de PDF A4 offline (`POST /local/gerar-pdf`).
 
 | Item | Situação |
 | --- | --- |
-| Cobertura parcial da CGU | Exposta pela API em `GET /api/fontes` com aviso explícito (`jan/2020–mar/2022` e `jul/2025`); o front-end deve exibir o aviso se mostrar a fonte. |
-| Design e aplicação front-end dedicada | Próxima frente de trabalho, consumindo a API local via proxy ou `--origem-permitida`. |
+| 5 abas unificadas + 2 modais + Mobile `390px` | Concluído e validado sem erros de console nem overflow horizontal |
+| Mapa coroplético oficial IBGE (102 municípios + `AL` isolado) | Concluído, 100% offline, clique navega direto para o município |
+| Controles Neo-Pop customizados (selects com busca, seletor de período `4×3`, scrollbars) | Concluído |
+| 6 modelos de Relatórios PDF A4 com download direto em 1 clique | Concluído e validado (Resumido, Detalhado, Comparativo, Município, Ficha OB e Dossiê Completo) |
 
 ## Referências de implementação
 
-- O inicializador [iniciar-backend.command](iniciar-backend.command) sobe a API local com um clique/comando, com atualização automática desligada por padrão e CORS local pronto para desenvolvimento do front-end.
-- O contrato completo da API (rotas, parâmetros, exemplos reais e tipos TypeScript) está pronto para o time de front-end. [Contrato da API para o Front-End](CONTRATO-API-FRONTEND.md)
-- As decisões de arquitetura, os registros de entrega e os testes anteriores estão na documentação da equipe. [Levantamento técnico](Time%20Backend/Levantamento%20T%C3%A9cnico.md) · [Registro de QA](Time%20Backend/QA/README.md) · [Continuidade](Time%20Backend/Continuidade%20do%20Projeto.md)
-- Sessões que retomarem o projeto podem registrar decisões, evidências e perguntas no mesmo arquivo de passagem. [Instruções de retomada e troca entre sessões](Time%20Backend/Passagem%20do%20Projeto.md)
-- O painel e a API local concentram os fluxos de consulta e relatório. [Painel](Projeto%20FNS%20Repasses/src/main/resources/web/index.html) · [API local](Projeto%20FNS%20Repasses/src/main/java/br/gov/fnsrepasses/ServidorLocal.java) · [Testes de integração](Projeto%20FNS%20Repasses/src/test/java/br/gov/fnsrepasses/BackendIntegracaoTest.java)
-- A leitura dos pagamentos do FNS e o armazenamento local estão no conector e no repositório SQLite. [Conector do FNS](Projeto%20FNS%20Repasses/src/main/java/br/gov/fnsrepasses/fonte/FonteConsultaDetalhada.java) · [Repositório SQLite](Projeto%20FNS%20Repasses/src/main/java/br/gov/fnsrepasses/banco/SqliteRepositorio.java)
+- [README principal](README.md) · [Contrato completo da API](CONTRATO-API-FRONTEND.md) · [Guia técnico do back-end](Projeto%20FNS%20Repasses/README.md)
+- **Inicializadores:** [iniciar-sistema.command](iniciar-sistema.command) (Back-End + Front-End) · [iniciar-backend.command](iniciar-backend.command) (apenas API)
+- **Front-End:** [index.html](frontend/index.html) · [api.js](frontend/js/api.js) · [charts.js](frontend/js/charts.js) · [reports-pdf.js](frontend/js/reports-pdf.js) · [dev-server.py](frontend/dev-server.py)
+- **Back-End:** [API local](Projeto%20FNS%20Repasses/src/main/java/br/gov/fnsrepasses/ServidorLocal.java) · [Conector do FNS](Projeto%20FNS%20Repasses/src/main/java/br/gov/fnsrepasses/fonte/FonteConsultaDetalhada.java) · [Repositório SQLite](Projeto%20FNS%20Repasses/src/main/java/br/gov/fnsrepasses/banco/SqliteRepositorio.java) · [Testes de integração](Projeto%20FNS%20Repasses/src/test/java/br/gov/fnsrepasses/BackendIntegracaoTest.java)
